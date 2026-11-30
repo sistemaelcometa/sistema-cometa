@@ -2946,6 +2946,13 @@ button:disabled {
 .cometa-suppliers-table { min-width: 600px; }
 .cometa-contact-filters { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
 .cometa-contact-filters .field { flex: 1 1 220px; min-width: 0; }
+.cometa-contact-input { position: relative; min-width: 0; }
+.cometa-movement-modal .form-grid { align-items: start; }
+.cometa-contact-suggestions { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 2; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: #fff; box-shadow: 0 8px 20px rgba(10,12,11,.12); }
+.cometa-contact-suggestions button { display: grid; gap: 4px; width: 100%; padding: 11px 12px; border: 0; border-radius: 0; background: #fff; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.cometa-contact-suggestions button + button { border-top: 1px solid var(--border); }
+.cometa-contact-suggestions button:hover,.cometa-contact-suggestions button.active { background: #e7f2f9; }
+.cometa-contact-suggestions small { color: var(--muted); font-size: .78rem; font-weight: 400; }
 .cometa-section-tabs { justify-self: start; width: min(100%,560px); max-width: 100%; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .cometa-section-tabs button { padding-inline: 24px; }
 .cometa-cash-actions { justify-content: flex-end; }
