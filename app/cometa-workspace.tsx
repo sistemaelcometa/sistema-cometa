@@ -4,7 +4,8 @@ import * as React from "react";
 import {Camera,Download,FileUp,Trash2} from "lucide-react";
 import {CometaReceiptArchive,CometaAttachReceipt} from "./cometa-receipt-archive";
 import {CometaContacts,useCometaContacts} from "./cometa-contacts";
-import {contactsForMovement} from "@/lib/cometa-contacts";
+import {CometaContactForm} from "./cometa-contact-form";
+import {contactsForMovement,contactNameKey,findContactByName} from "@/lib/cometa-contacts";
 import type {CometaContact} from "@/lib/cometa-contacts";
 import {CometaGrain} from "./cometa-grain";
 import {useActiveMembership} from "./auth-gate";
@@ -111,16 +112,24 @@ export function CometaWorkspace(){
    {pages>1&&<div className="table-pagination"><span>Página {page} de {pages}</span><div className="inline-actions"><button className="secondary-button compact-action" disabled={page<=1||loading} onClick={()=>setPage(value=>value-1)}>Anterior</button><button className="secondary-button compact-action" disabled={page>=pages||loading} onClick={()=>setPage(value=>value+1)}>Siguiente</button></div></div>}
   </section>
   </>}
-  {formKind&&organization&&<CometaMovementModal kind={formKind} organization={organization} categories={report.categories.filter(item=>item.kind===formKind)} contacts={contactData.contacts} contactError={contactData.error} onClose={()=>setFormKind(null)} onSaved={()=>{setFormKind(null);setRefresh(value=>value+1)}}/>}
+  {formKind&&organization&&<CometaMovementModal kind={formKind} organization={organization} categories={report.categories.filter(item=>item.kind===formKind)} contacts={contactData.contacts} contactLoading={contactData.loading} contactError={contactData.error} onContactSaved={contactData.remember} onClose={()=>setFormKind(null)} onSaved={()=>{setFormKind(null);setRefresh(value=>value+1)}}/>}
   {attaching&&organization&&<CometaAttachReceipt organization={organization} movementId={attaching.id} onClose={()=>setAttaching(null)} onSaved={()=>{setAttaching(null);setRefresh(value=>value+1)}}/>}
   {deleting&&<div className="modal-backdrop stacked-modal"><section className="modal" role="dialog" aria-modal="true" aria-label="Anular movimiento"><h3>Anular movimiento</h3><p>{deleting.concept} · {money(deleting.amount,deleting.currency)}</p><p>Se quitará del saldo y del gráfico. El comprobante y la auditoría quedan conservados.</p><div className="modal-actions"><button className="secondary-button" disabled={deletingBusy} onClick={()=>setDeleting(null)}>Cancelar</button><button className="primary-button danger-confirm-button" disabled={deletingBusy} onClick={remove}>{deletingBusy?"Anulando...":"Anular movimiento"}</button></div></section></div>}
  </div>;
 }
 
-export function CometaMovementModal({kind,organization,categories,contacts=[],contactError="",onClose,onSaved}:{kind:"income"|"expense";organization:string;categories:Category[];contacts?:CometaContact[];contactError?:string;onClose:()=>void;onSaved:()=>void}){
+export function CometaMovementModal({kind,organization,categories,contacts=[],contactLoading=false,contactError="",onContactSaved,onClose,onSaved}:{kind:"income"|"expense";organization:string;categories:Category[];contacts?:CometaContact[];contactLoading?:boolean;contactError?:string;onContactSaved?:(contact:CometaContact)=>void;onClose:()=>void;onSaved:()=>void}){
  const [scope]=React.useState(()=>crypto.randomUUID()),[date,setDate]=React.useState(argentinaDay),[category,setCategory]=React.useState(""),[currency,setCurrency]=React.useState("ARS"),[amount,setAmount]=React.useState(""),[concept,setConcept]=React.useState(""),[party,setParty]=React.useState(""),[number,setNumber]=React.useState(""),[notes,setNotes]=React.useState("");
  const [file,setFile]=React.useState<File|null>(null),[busy,setBusy]=React.useState(false),[reading,setReading]=React.useState(false),[error,setError]=React.useState(""),[aiEnabled,setAiEnabled]=React.useState(false),[draft,setDraft]=React.useState(false),[reviewed,setReviewed]=React.useState(false),[warnings,setWarnings]=React.useState<string[]>([]);
  const working=React.useRef(false),attempt=React.useRef<{signature:string;id:string}|null>(null),camera=React.useRef<HTMLInputElement>(null),upload=React.useRef<HTMLInputElement>(null);
+ const [contactDraft,setContactDraft]=React.useState<string|null>(null),[dismissedContact,setDismissedContact]=React.useState("");
+ const [addedContacts,setAddedContacts]=React.useState<CometaContact[]>([]);
+ const allContacts=[...contacts.filter(row=>!addedContacts.some(added=>added.id===row.id)),...addedContacts];
+ const newParty=!!party.trim()&&!findContactByName(allContacts,party);
+ const showContactRegistration=()=>{
+  if(working.current||contactLoading||contactError||!newParty||dismissedContact===contactNameKey(party))return false;
+  setContactDraft(party.trim());return true;
+ };
  const locked=busy||reading,field=(name:string)=>"cometa-"+scope+"-"+name;
  React.useEffect(()=>{const controller=new AbortController();fetch("/api/cometa/invoice",{signal:controller.signal}).then(response=>response.json()).then(data=>setAiEnabled(data.enabled===true)).catch(()=>{});return()=>controller.abort()},[]);
  const change=(set:React.Dispatch<React.SetStateAction<string>>,value:string)=>{set(value);setReviewed(false)};
@@ -153,6 +162,7 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
   if(parsed===null){setError("Ingresá un importe mayor a cero, con hasta dos decimales.");return}
   if(!concept.trim()||!category||!date||!["ARS","USD"].includes(currency)){setError("Completá fecha, categoría, moneda, importe y concepto.");return}
   if(draft&&!reviewed){setError("Revisá los datos de la factura y marcá la confirmación.");return}
+  if(showContactRegistration())return;
   const values={date,kind,category,currency,amount:parsed,concept:concept.trim(),party:party.trim(),number:number.trim(),notes:notes.trim(),file:file?[file.name,file.size,file.lastModified]:null};
   const signature=JSON.stringify(values);if(attempt.current?.signature!==signature)attempt.current={signature,id:crypto.randomUUID()};
   const operation=attempt.current.id;working.current=true;setBusy(true);setError("");
@@ -170,8 +180,8 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
   }catch(err){setError(err instanceof Error?err.message:(err as {message?:string})?.message||"No se pudo guardar. Podés reintentar sin duplicar el movimiento.")}
   finally{working.current=false;setBusy(false)}
  }
- return <div className="modal-backdrop stacked-modal"><section className="modal wide-modal cometa-movement-modal" role="dialog" aria-modal="true" aria-label={kind==="income"?"Registrar ingreso":"Registrar egreso"} aria-busy={locked}>
-  <div className="section-title"><div><h3>{kind==="income"?"Registrar ingreso":"Registrar egreso"}</h3><p>El Cometa · Actividad agrícola</p></div><button className="icon-button" type="button" disabled={locked} onClick={onClose} aria-label="Cerrar">X</button></div>
+ return <><div className="modal-backdrop stacked-modal" inert={contactDraft!==null}><section className="modal wide-modal cometa-movement-modal" role="dialog" aria-modal="true" aria-label={kind==="income"?"Registrar ingreso":"Registrar egreso"} aria-busy={locked}>
+  <div className="section-title"><div><h3>{kind==="income"?"Registrar ingreso":"Registrar egreso"}</h3><p>El Cometa · Actividad agrícola</p></div><button className="icon-button" data-skip-contact-registration type="button" disabled={locked} onClick={onClose} aria-label="Cerrar">X</button></div>
   <div className="cometa-invoice-upload"><div className="inline-actions"><button className="secondary-button compact-action" disabled={locked} onClick={()=>camera.current?.click()}><Camera size={16}/> Sacar foto</button><button className="secondary-button compact-action" disabled={locked} onClick={()=>upload.current?.click()}><FileUp size={16}/> Cargar PDF o imagen</button></div>
    <input hidden ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={event=>{void selectFile(event.target.files?.[0]||null);event.target.value=""}}/>
    <input hidden ref={upload} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={event=>{void selectFile(event.target.files?.[0]||null);event.target.value=""}}/>
@@ -187,11 +197,11 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
    <label>Moneda<select autoComplete="off" name={field("currency")} required value={currency} onChange={event=>change(setCurrency,event.target.value)}><option value="">Seleccionar moneda</option><option value="ARS">Pesos argentinos</option><option value="USD">Dólares</option></select></label>
    <label>Importe<input type="text" inputMode="decimal" autoComplete="off" name={field("amount")} required placeholder="0,00" value={amount} onChange={event=>change(setAmount,event.target.value)} onBlur={()=>{const value=parsePdeExpenseAmount(amount);if(value!==null)setAmount(formatPdeExpenseInput(value))}}/></label>
    <label className="form-wide">Concepto<input autoComplete="off" name={field("concept")} required maxLength={500} value={concept} onChange={event=>change(setConcept,event.target.value)}/></label>
-   <label>{kind==="income"?"Cliente / comprador":"Proveedor"}<input autoComplete="off" name={field("party")} list={field("contacts")} maxLength={200} value={party} onChange={event=>change(setParty,event.target.value)} placeholder={kind==="expense"?"Escribí para buscar un proveedor":"Escribí para buscar un comprador"}/></label><datalist id={field("contacts")}>{contactsForMovement(contacts,kind).map(contact=><option key={contact.id} value={contact.name}>{contact.tax_id||contact.contact}</option>)}</datalist>
+   <div className="field"><label htmlFor={field("party")}>{kind==="income"?"Cliente / comprador":"Proveedor"}</label><input id={field("party")} autoComplete="off" name={field("party")} list={field("contacts")} maxLength={200} value={party} onChange={event=>{change(setParty,event.target.value);setDismissedContact("")}} onBlur={event=>{if(event.relatedTarget instanceof HTMLElement&&event.relatedTarget.closest("[data-skip-contact-registration]"))return;showContactRegistration()}} placeholder={kind==="expense"?"Escribí el nombre del proveedor":"Escribí el nombre del comprador"}/>{newParty&&!contactLoading&&<button className="small-button" type="button" onClick={()=>setContactDraft(party.trim())}>Registrar «{party.trim()}»</button>}</div><datalist id={field("contacts")}>{contactsForMovement(allContacts,kind).map(contact=><option key={contact.id} value={contact.name}>{contact.tax_id||contact.contact}</option>)}</datalist>
    {contactError&&<p className="warning-box form-wide">No se pudieron cargar las sugerencias de contactos. Podés escribir el nombre manualmente.</p>}
    <label>Número de factura<input autoComplete="off" name={field("number")} maxLength={100} value={number} onChange={event=>change(setNumber,event.target.value)}/></label>
    <label className="form-wide">Observaciones<textarea autoComplete="off" name={field("notes")} rows={3} maxLength={4000} value={notes} onChange={event=>change(setNotes,event.target.value)}/></label>
   </div>{draft&&<label className="checkbox-line"><input type="checkbox" checked={reviewed} onChange={event=>setReviewed(event.target.checked)}/>Revisé los datos con la factura y confirmo que son correctos.</label>}
-  </fieldset><div className="modal-actions"><button className="secondary-button" type="button" disabled={locked} onClick={onClose}>Cancelar</button><button className="primary-button" type="submit" disabled={locked||(draft&&!reviewed)}>{busy?"Guardando...":kind==="income"?"Guardar ingreso":"Guardar egreso"}</button></div></form>
- </section></div>;
+  </fieldset><div className="modal-actions"><button className="secondary-button" data-skip-contact-registration type="button" disabled={locked} onClick={onClose}>Cancelar</button><button className="primary-button" type="submit" disabled={locked||(draft&&!reviewed)}>{busy?"Guardando...":kind==="income"?"Guardar ingreso":"Guardar egreso"}</button></div></form>
+ </section></div>{contactDraft!==null&&<CometaContactForm organization={organization} defaultName={contactDraft} defaultRole={kind==="income"?"buyer":"supplier"} onClose={()=>{setDismissedContact(contactNameKey(party));setContactDraft(null)}} onSaved={contact=>{setAddedContacts(rows=>[...rows.filter(row=>row.id!==contact.id),contact]);onContactSaved?.(contact);change(setParty,contact.name);setContactDraft(null)}}/>}</>;
 }
