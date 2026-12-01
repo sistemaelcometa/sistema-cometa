@@ -2999,6 +2999,24 @@ button:disabled {
 .monthly-reminder-copy h3 { margin: 0; font-size: 20px; font-weight: 800; }
 .monthly-reminder-copy p { margin: 5px 0 0; }
 .monthly-reminder-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.scheduled-reminder-notices { width: min(1440px,calc(100% - 32px)); margin: 16px auto; }
+.scheduled-reminder-pending { display: grid; gap: 12px; max-height: 45vh; overflow-y: auto; }
+.scheduled-reminder-notice { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 18px 22px; border: 1px solid #e4c276; border-radius: 12px; background: #fff8e5; }
+.scheduled-reminder-notice h3,.scheduled-reminder-notice p { overflow-wrap: anywhere; }
+.scheduled-reminder-notice .monthly-reminder-copy { flex: 1; }
+.scheduled-reminder-notice .monthly-reminder-actions { flex-shrink: 0; }
+.calendar-manual-actions > .secondary-button { display: inline-flex; align-items: center; gap: 8px; }
+.scheduled-reminder-manager h4 { margin: 18px 0 12px; font-weight: 800; }
+.scheduled-reminder-form { padding: 0 0 18px; border-bottom: 1px solid var(--border); }
+.scheduled-reminder-form .form-grid { align-items: start; }
+.scheduled-reminder-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.scheduled-reminder-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.scheduled-reminder-row p { margin: 6px 0 0; color: var(--muted); font-size: .86rem; }
+@media (max-width: 700px) {
+ .scheduled-reminder-notice,.scheduled-reminder-row { flex-direction: column; align-items: stretch; }
+ .scheduled-reminder-notice .monthly-reminder-actions { flex-direction: column; }
+ .scheduled-reminder-form .form-grid { grid-template-columns: minmax(0,1fr); }
+}
 @media (max-width: 700px) {
   .monthly-payment-reminder { flex-direction: column; align-items: stretch; padding: 18px; }
   .monthly-reminder-actions { flex-direction: column; }

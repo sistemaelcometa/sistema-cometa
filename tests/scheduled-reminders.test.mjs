@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import test from 'node:test';
+import {PGlite} from '@electric-sql/pglite';
+import {argentinaDay} from '../lib/argentina-day.ts';
+const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+function fn(source,name){const start=source.indexOf('create or replace function '+name+'(');return source.slice(start,source.indexOf('$$;',source.indexOf('as $$',start))+3)}
+
+test('scheduled reminders preserve recurrence anchors, snooze and completion across sessions, protect edits and permissions, and leave Santiago and money untouched',async()=>{
+ const db=new PGlite(),org=randomUUID(),other=randomUUID(),actor=randomUUID(),second=randomUUID();
+ const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
+ try{
+  const schema=await read('supabase/migrations/001_initial_rentals_schema.sql');
+  await db.exec("create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.actor',true),'')::uuid;$$;grant usage on schema auth to authenticated;");
+  await db.exec(schema.match(/create type \w+ as enum \([\s\S]*?\);/g).join('\n'));
+  await db.exec(schema.match(/create table \w+ \([\s\S]*?\r?\n\);/g).join('\n'));
+  for(const name of ['is_org_member','has_org_role'])await db.exec(fn(schema,name));
+  await q("select set_config('test.actor',$1,false)",[actor]);
+  for(const id of [actor,second]){await q('insert into auth.users values($1)',[id]);await q('insert into profiles(id,email) values($1,$2)',[id,id+'@local'])}
+  await q("insert into organizations(id,name,slug) values($1,'Campo','campo'),($2,'Otro','otro')",[org,other]);
+  await q("insert into organization_members(organization_id,user_id,role,status) values($1,$2,'owner','active'),($1,$3,'editor','active')",[org,actor,second]);
+  await db.exec(await read('supabase/migrations/087_monthly_payment_reminder.sql'));
+  const migration=await read('supabase/migrations/089_scheduled_reminders.sql');await db.exec(migration);await db.exec(migration);
+  await db.exec("set timezone='Pacific/Auckland'");assert.equal((await q("select to_char(scheduled_reminder_today(),'YYYY-MM-DD') as day"))[0].day,argentinaDay());
+  const clock=()=>db.exec("create or replace function scheduled_reminder_today() returns date language sql stable set search_path=public as $$select current_setting('test.today')::date;$$;");await clock();
+  const day=value=>q("select set_config('test.today',$1,false)",[value]);
+  const get=async(organization=org)=>(await q('select get_scheduled_reminders($1) as data',[organization]))[0].data;
+  const row=async(id)=>(await get()).reminders.find(r=>r.id===id);
+  const save=async({id=randomUUID(),title='Pagar seguro',detail='',date='2026-12-05',unit='once',every=1,revision=0,organization=org}={})=>{const result=(await q('select save_scheduled_reminder($1,$2,$3,$4,$5,$6,$7,$8) as data',[organization,id,title,detail,date,unit,every,revision]))[0].data;return result.reminders.find(r=>r.id===id)};
+  const act=async(id,due,action='complete',organization=org)=>(await q('select act_scheduled_reminder($1,$2,$3,$4) as data',[organization,id,due,action]))[0].data;
+  const archive=(id,revision,organization=org)=>q('select archive_scheduled_reminder($1,$2,$3)',[organization,id,revision]);
+  const audits=async()=>(await q('select count(*)::int as n from audit_logs'))[0].n;
+  const next=async(start,unit,every,after)=>(await q("select to_char(scheduled_reminder_next_date($1,$2,$3,$4),'YYYY-MM-DD') as day",[start,unit,every,after]))[0].day;
+  assert.equal(await next('2026-01-31','month',1,'2026-01-31'),'2026-02-28');
+  assert.equal(await next('2026-01-31','month',1,'2026-02-28'),'2026-03-31');
+  assert.equal(await next('2026-11-30','month',3,'2027-02-28'),'2027-05-30');
+  assert.equal(await next('2028-02-29','year',1,'2028-02-29'),'2029-02-28');
+  assert.equal(await next('2028-02-29','year',1,'2031-03-01'),'2032-02-29');
+  assert.equal(await next('2026-12-05','week',2,'2026-12-20'),'2027-01-02');
+  assert.equal(await next('2026-11-30','day',2,'2026-12-01'),'2026-12-02');
+  assert.equal(await next('2026-12-05','once',1,'2026-12-01'),'2026-12-05');
+  assert.equal(await next('2026-12-05','once',1,'2026-12-05'),null);
+  await day('2026-12-01');const once=await save();assert.equal(once.visible,false);await assert.rejects(act(once.id,'2026-12-05'),/todavia/);
+  const beforeRetry=await audits();await save({id:once.id});assert.equal(await audits(),beforeRetry);
+  await day('2026-12-05');assert.equal((await row(once.id)).visible,true);
+  await act(once.id,'2026-12-05','snooze');assert.equal((await row(once.id)).visible,false);assert.equal((await row(once.id)).snoozed_until,'2026-12-06');
+  const snoozedAudit=await audits();await act(once.id,'2026-12-05','snooze');assert.equal(await audits(),snoozedAudit);
+  await q("select set_config('test.actor',$1,false)",[second]);assert.equal((await row(once.id)).visible,false);await q("select set_config('test.actor',$1,false)",[actor]);
+  await day('2026-12-06');assert.equal((await row(once.id)).visible,true);await act(once.id,'2026-12-05');assert.equal((await row(once.id)).next_due_date,null);assert.equal((await row(once.id)).visible,false);
+  const completedAudit=await audits();await act(once.id,'2026-12-05');await act(once.id,'2026-12-05','snooze');assert.equal(await audits(),completedAudit);
+  let current=await row(once.id);await save({id:once.id,title:'Seguro completado',revision:current.revision});assert.equal((await row(once.id)).next_due_date,null);
+  await assert.rejects(save({id:once.id,title:'Pantalla vieja',revision:current.revision}),/cambio/);
+  current=await row(once.id);await save({id:once.id,title:'Seguro completado',date:'2026-12-07',revision:current.revision});assert.equal((await row(once.id)).next_due_date,'2026-12-07');
+  await day('2026-12-31');const monthly=await save({date:'2026-12-31',unit:'month'});await act(monthly.id,'2026-12-31','snooze');await day('2027-01-01');assert.equal((await row(monthly.id)).visible,true);assert.equal((await row(monthly.id)).next_due_date,'2026-12-31');
+  await act(monthly.id,'2026-12-31');assert.equal((await row(monthly.id)).next_due_date,'2027-01-31');
+  await day('2027-01-31');await act(monthly.id,'2027-01-31');assert.equal((await row(monthly.id)).next_due_date,'2027-02-28');await day('2027-02-28');await act(monthly.id,'2027-02-28');assert.equal((await row(monthly.id)).next_due_date,'2027-03-31');
+  const daily=await save({date:'2026-12-01',unit:'day'});assert.equal(daily.visible,true);await act(daily.id,'2026-12-01');assert.equal((await row(daily.id)).next_due_date,'2027-03-01');
+  await day('2028-02-28');const leap=await save({date:'2028-02-28'});await act(leap.id,'2028-02-28','snooze');assert.equal((await row(leap.id)).snoozed_until,'2028-02-29');
+  await day('2028-02-29');assert.equal((await row(leap.id)).visible,true);
+  for(const args of [{title:''},{unit:'invalid'},{every:0},{every:366},{unit:'once',every:2},{date:null},{detail:'x'.repeat(2001)}])await assert.rejects(save(args),/titulo|fecha|repeticion/);
+  await assert.rejects(act(leap.id,null),/Actualiza/);await assert.rejects(act(leap.id,'2028-02-28','wrong'),/Elegi/);await assert.rejects(act(leap.id,'2028-02-27'),/fecha/);
+  await assert.rejects(get(other),/permisos/);await assert.rejects(save({organization:other}),/permisos/);await assert.rejects(act(leap.id,'2028-02-28','complete',other),/permisos/);await assert.rejects(archive(leap.id,1,other),/permisos/);
+  await assert.rejects(archive(leap.id,1),/cambio/);await archive(leap.id,(await row(leap.id)).revision);assert.equal(await row(leap.id),undefined);const archivedAudits=await audits();await archive(leap.id,1);assert.equal(await audits(),archivedAudits);await assert.rejects(act(leap.id,'2028-02-28'),/disponible/);
+  const snapshot=await get();await db.exec(migration);await clock();assert.deepEqual(await get(),snapshot);
+  assert.equal((await q('select count(*)::int as n from monthly_payment_reminder_states'))[0].n,0);assert.equal((await q('select get_monthly_payment_reminder($1) as data',[org]))[0].data.title,'Pagar Santiago');
+  for(const table of ['urban_payments','pde_reservation_payments'])assert.equal((await q('select count(*)::int as n from '+table))[0].n,0);
+  await q("update organization_members set role='viewer' where user_id=$1",[actor]);await get();await assert.rejects(save(),/permisos/);await assert.rejects(act(daily.id,'2027-03-01'),/permisos/);await assert.rejects(archive(daily.id,1),/permisos/);
+  await db.exec('set role authenticated');assert.equal((await q('select count(*)::int as n from scheduled_reminders where organization_id=$1',[other]))[0].n,0);await assert.rejects(q("update scheduled_reminders set title='hack'"),/permission denied/);await assert.rejects(q('delete from scheduled_reminders'),/permission denied/);await assert.rejects(q('select scheduled_reminder_today()'),/permission denied/);
+ }finally{await db.close()}
+});

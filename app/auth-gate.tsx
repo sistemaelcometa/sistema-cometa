@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { User } from "@supabase/supabase-js";
 import {MonthlyPaymentReminder} from "./monthly-payment-reminder";
+import {ScheduledRemindersProvider} from "./scheduled-reminders";
 import {
   isSupabaseConfigured,
   supabase,
@@ -299,7 +300,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           organization={activeMembership.organization_id}
           canWrite={activeMembership.role !== "viewer"}
         />
-        {children}
+        <ScheduledRemindersProvider key={activeMembership.organization_id} organization={activeMembership.organization_id} canWrite={activeMembership.role !== "viewer"}>
+          {children}
+        </ScheduledRemindersProvider>
       </RuntimeErrorBoundary>
     </ActiveMembershipContext.Provider>
   );
