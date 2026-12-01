@@ -3,6 +3,7 @@ import * as React from "react";
 import {BellRing} from "lucide-react";
 import {supabase} from "@/lib/supabase/client";
 import {watchArgentinaDay} from "@/lib/argentina-day";
+import {realtimeChannelName} from "@/lib/realtime-channel";
 
 type ReminderState={title:string;period_month:string;today:string;due_date:string;snoozed_until:string|null;paid_at:string|null;visible:boolean};
 
@@ -21,7 +22,7 @@ export function MonthlyPaymentReminder({organization,canWrite}:{organization:str
   const unwatch=watchArgentinaDay(()=>void refresh());
   window.addEventListener('focus',onFocus);document.addEventListener('visibilitychange',onFocus);
   const interval=window.setInterval(onFocus,60_000);
-  const channel=supabase?.channel('monthly-reminder:'+organization).on('postgres_changes',{event:'*',schema:'public',table:'monthly_payment_reminder_states',filter:'organization_id=eq.'+organization},()=>void refresh()).subscribe();
+ const channel=supabase?.channel(realtimeChannelName('monthly-reminder:'+organization)).on('postgres_changes',{event:'*',schema:'public',table:'monthly_payment_reminder_states',filter:'organization_id=eq.'+organization},()=>void refresh()).subscribe();
   return()=>{mounted.current=false;sequence.current++;unwatch();window.clearInterval(interval);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onFocus);if(channel)void supabase?.removeChannel(channel)};
  },[organization,refresh]);
  async function act(action:'snooze'|'paid'){

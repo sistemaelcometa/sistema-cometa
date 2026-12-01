@@ -3,6 +3,7 @@ import * as React from "react";
 import {BellRing} from "lucide-react";
 import {supabase} from "@/lib/supabase/client";
 import {watchArgentinaDay} from "@/lib/argentina-day";
+import {realtimeChannelName} from "@/lib/realtime-channel";
 import {reminderDate,reminderFrequency} from "@/lib/scheduled-reminders";
 import type {ScheduledReminder,ScheduledReminderData} from "@/lib/scheduled-reminders";
 import {ScheduledReminderManager} from "./scheduled-reminder-manager";
@@ -27,7 +28,7 @@ export function ScheduledRemindersProvider({organization,canWrite,children}:{org
   const focus=()=>{if(!document.hidden)void refresh()};
   const unwatch=watchArgentinaDay(()=>void refresh()),timer=window.setInterval(focus,60_000);
   window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus);
-  const channel=supabase?.channel('scheduled-reminders:'+organization).on('postgres_changes',{event:'*',schema:'public',table:'scheduled_reminders',filter:'organization_id=eq.'+organization},()=>void refresh()).subscribe();
+  const channel=supabase?.channel(realtimeChannelName('scheduled-reminders:'+organization)).on('postgres_changes',{event:'*',schema:'public',table:'scheduled_reminders',filter:'organization_id=eq.'+organization},()=>void refresh()).subscribe();
   return()=>{mounted.current=false;sequence.current++;unwatch();window.clearInterval(timer);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);if(channel)void supabase?.removeChannel(channel)};
  },[organization,refresh]);
  async function mutate(name:string,args:Record<string,unknown>){

@@ -11,6 +11,7 @@ import type {CometaContact} from "@/lib/cometa-contacts";
 import {CometaGrain} from "./cometa-grain";
 import {useActiveMembership} from "./auth-gate";
 import {supabase} from "@/lib/supabase/client";
+import {realtimeChannelName} from "@/lib/realtime-channel";
 import {argentinaDay} from "@/lib/argentina-day";
 import {prepareCometaReceipt,receiptNumber,receiptFilename} from "@/lib/cometa-receipts";
 import {parsePdeExpenseAmount,formatPdeExpenseInput} from "@/lib/pde-expense-amounts";
@@ -65,7 +66,7 @@ export function CometaWorkspace(){
  },[organization,ready,from,to,kind,category,currency,query,page,refresh,validRange]);
  React.useEffect(()=>{
   if(!organization||!supabase)return;
-  const channel=supabase.channel("cometa-"+organization).on("postgres_changes",{event:"*",schema:"public",table:"cometa_movements",filter:"organization_id=eq."+organization},()=>setRefresh(value=>value+1)).subscribe();
+  const channel=supabase.channel(realtimeChannelName("cometa-"+organization)).on("postgres_changes",{event:"*",schema:"public",table:"cometa_movements",filter:"organization_id=eq."+organization},()=>setRefresh(value=>value+1)).subscribe();
   return()=>{void supabase!.removeChannel(channel)};
  },[organization]);
  async function remove(){

@@ -8,6 +8,7 @@ import {CometaGrainHistory} from "./cometa-grain-history";
 import {CometaGrainUnloading} from "./cometa-grain-unloading";
 import {CometaFieldManager} from "./cometa-field-manager";
 import {supabase} from "@/lib/supabase/client";
+import {realtimeChannelName} from "@/lib/realtime-channel";
 import {argentinaDay} from "@/lib/argentina-day";
 import {emptyGrain,availableGrainStores,parseTonnes,tonnes,storeOptionLabel,storeStockDescription,bagNumberLabel,hectaresLabel,yieldLabel,harvestCropTotals,storageCropTotals} from "@/lib/cometa-grain";
 import type {GrainData,GrainStore,GrainField,GrainEvent} from "@/lib/cometa-grain";
@@ -37,7 +38,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  },[organization,version]);
  React.useEffect(()=>{
   if(!supabase)return;
-  const channel=supabase.channel('grain-unloadings:'+organization).on('postgres_changes',{event:'*',schema:'public',table:'cometa_grain_unloadings',filter:'organization_id=eq.'+organization},()=>setVersion(value=>value+1)).subscribe();
+  const channel=supabase.channel(realtimeChannelName('grain-unloadings:'+organization)).on('postgres_changes',{event:'*',schema:'public',table:'cometa_grain_unloadings',filter:'organization_id=eq.'+organization},()=>setVersion(value=>value+1)).subscribe();
   return()=>{void supabase!.removeChannel(channel)};
  },[organization]);
  function open(kind:typeof form,item:GrainStore|GrainField|null=null){setEditing(item);setForm(kind)}
