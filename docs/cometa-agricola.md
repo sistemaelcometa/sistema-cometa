@@ -9,6 +9,25 @@ Gastos de comercializacion, Reparaciones, Gastos varios, Alquileres y Seguros.
 Los importes admiten centavos. Pesos argentinos y dolares se muestran por separado sin conversion.
 Los filtros se aplican tanto a la tabla como a los totales y al grafico; la paginacion afecta solo a las filas.
 Los movimientos anulados conservan el comprobante y la auditoria.
+
+## Pesaje de descarga de camiones
+
+Aplicar `088_cometa_truck_unloadings.sql` para guardar el peso recibido en destino.
+En Historial de grano, las extracciones de mercaderia y ventas directas muestran
+Kg cargados, Kg descargados y Diferencia (carga menos descarga). Registrar descarga
+permite completar el dato mas tarde; Editar descarga permite corregirlo.
+Se ingresan kilos enteros, por ejemplo `29000` o `29.000`; cero es un peso registrado.
+Un camion compuesto por varios origenes tiene un unico pesaje por el total.
+Las ventas directas registradas como destinos distintos conservan pesajes separados,
+aunque pertenezcan a la misma cosecha. No se habilita descarga en traslados,
+liquidaciones de stock ni operaciones anuladas.
+El pesaje se guarda separado del libro de grano: nunca cambia toneladas cargadas,
+stock, capacidad de silos, porcentajes de bolsas, cosechas ni Caja.
+Las correcciones quedan auditadas y se rechaza pisar un peso modificado desde otra
+pantalla. Los registros anteriores tambien admiten completar su descarga.
+
+## Registro de cosechas
+
 El rendimiento de Cosecha se muestra en quintales por hectarea (qq/ha): toneladas x 10 / hectareas.
 Al entrar en Cosecha, el filtro elige la campana mas reciente con cosechas vigentes.
 Se puede cambiar a otra campana o a Todas; la eleccion manual se conserva al recargar datos.

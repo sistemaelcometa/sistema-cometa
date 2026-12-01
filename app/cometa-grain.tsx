@@ -4,11 +4,13 @@ import {CometaExtraction} from "./cometa-extraction";
 import {CometaClearStock} from "./cometa-clear-stock";
 import {CometaDeleteBag} from "./cometa-delete-bag";
 import {CometaStorage} from "./cometa-storage";
+import {CometaGrainHistory} from "./cometa-grain-history";
+import {CometaGrainUnloading} from "./cometa-grain-unloading";
 import {CometaFieldManager} from "./cometa-field-manager";
 import {supabase} from "@/lib/supabase/client";
 import {argentinaDay} from "@/lib/argentina-day";
-import {emptyGrain,availableGrainStores,parseTonnes,tonnes,storeLabel,storeOptionLabel,storeStockDescription,bagNumberLabel,harvestLabel,hectaresLabel,yieldLabel,groupGrainEvents,grainEventName,harvestCropTotals,storageCropTotals} from "@/lib/cometa-grain";
-import type {GrainData,GrainStore,GrainField} from "@/lib/cometa-grain";
+import {emptyGrain,availableGrainStores,parseTonnes,tonnes,storeOptionLabel,storeStockDescription,bagNumberLabel,hectaresLabel,yieldLabel,harvestCropTotals,storageCropTotals} from "@/lib/cometa-grain";
+import type {GrainData,GrainStore,GrainField,GrainEvent} from "@/lib/cometa-grain";
 import type {CometaContact} from "@/lib/cometa-contacts";
 
 const dateLabel=(value:string)=>value.split('-').reverse().join('/');
@@ -25,6 +27,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  const [removingBag,setRemovingBag]=React.useState<GrainStore|null>(null);
  const [showFields,setShowFields]=React.useState(false);
  const [campaignFilter,setCampaignFilter]=React.useState<string|null>(null);
+ const [unloading,setUnloading]=React.useState<GrainEvent[]|null>(null);
  const fields=data.fields.filter(row=>!row.deleted_at);
  const working=React.useRef(false);
  React.useEffect(()=>{
@@ -32,6 +35,11 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
   Promise.resolve(supabase?.rpc('get_cometa_grain',{target_organization_id:organization})).then(result=>{if(cancelled)return;if(!result||result.error)throw result?.error||new Error('Sin conexión.');setData(result.data as GrainData)}).catch(err=>{if(!cancelled)setError(message(err))}).finally(()=>{if(!cancelled)setLoading(false)});
   return()=>{cancelled=true};
  },[organization,version]);
+ React.useEffect(()=>{
+  if(!supabase)return;
+  const channel=supabase.channel('grain-unloadings:'+organization).on('postgres_changes',{event:'*',schema:'public',table:'cometa_grain_unloadings',filter:'organization_id=eq.'+organization},()=>setVersion(value=>value+1)).subscribe();
+  return()=>{void supabase!.removeChannel(channel)};
+ },[organization]);
  function open(kind:typeof form,item:GrainStore|GrainField|null=null){setEditing(item);setForm(kind)}
  function saved(){setForm(null);setVersion(value=>value+1)}
  async function voidOperation(){
@@ -44,9 +52,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  const selectedCampaign=campaignFilter??latestCampaign;
  const visibleHarvests=data.harvests.filter(row=>!selectedCampaign||row.campaign===selectedCampaign);
  const cropTotals=harvestCropTotals({...data,harvests:visibleHarvests}),stock=data.balances.reduce((sum,row)=>sum+Number(row.tonnes),0);
- const harvestById=new Map(data.harvests.map(row=>[row.id,row])),storeById=new Map(data.stores.map(row=>[row.id,row]));
  const storageTotals=storageCropTotals(data);
- const visibleGroups=groupGrainEvents(data.events).filter(group=>group.events.some(row=>!filter||harvestLabel(harvestById.get(row.harvest_id)).toLocaleLowerCase().includes(filter.toLocaleLowerCase())||[storeLabel(storeById.get(row.source_id||'')),storeLabel(storeById.get(row.destination_id||'')),row.recipient,row.reference,grainEventName(row)].some(text=>text.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))));
  return <div className="page-stack cometa-grain">
   <section className="panel"><div className="section-title"><h3>{view==='harvest'?'Cosecha':'Acopio'}</h3>{canWrite&&<div className="inline-actions">{view==='harvest'?<><button className="secondary-button" disabled={loading} onClick={()=>setShowFields(true)}>Lotes</button><button className="primary-button" disabled={loading||!!error||!fields.length} onClick={()=>open('harvest')}>Registrar cosecha</button></>:<><button className="secondary-button" onClick={()=>open('store')}>Agregar silo / silo bolsa</button><button className="secondary-button" disabled={loading||!!error||stock<=0} onClick={()=>setExtracting('transfer')}>Trasladar mercadería</button><button className="primary-button" disabled={loading||!!error||stock<=0} onClick={()=>setExtracting('sale')}>Extraer mercadería</button><button className="secondary-button" disabled={loading||!!error||stock<=0} onClick={()=>setClearing(true)}>Liquidar stock</button></>}</div>}</div>
    {view==='harvest'&&<div className="cometa-harvest-filter"><label className="field">Campaña<select aria-label="Filtrar por campaña" value={selectedCampaign} onChange={event=>setCampaignFilter(event.target.value)}><option value="">Todas las campañas</option>{campaignOptions.map(value=><option key={value} value={value}>{value}</option>)}</select></label></div>}
@@ -60,7 +66,8 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
    <section className="panel"><h4>Historial de cosechas</h4>{!visibleHarvests.length?<p className="empty-state">{selectedCampaign?'No hay cosechas registradas para esta campaña.':'Todavía no hay cosechas registradas.'}</p>:<div className="responsive-table"><table className="cometa-grain-table"><thead><tr>{['Fecha','Lote','Campaña','Tipo','Cultivo','Superficie','Cosechado','Rendimiento','Estado','Acciones'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visibleHarvests.map(row=><tr key={row.id}><td>{dateLabel(row.harvest_date)}</td><td>{row.field_name}</td><td>{row.campaign}</td><td>{row.season==='fina'?'Fina':row.season==='gruesa'?'Gruesa':'Sin especificar'}</td><td>{row.crop}</td><td>{hectaresLabel(row.field_hectares)}</td><td>{tonnes(row.tonnes)}</td><td>{yieldLabel(row.tonnes,row.field_hectares)}</td><td>{row.voided?'Anulada':'Registrada'}</td><td>{canWrite&&!row.voided&&<button className="small-button" onClick={()=>{setError('');setVoiding(row.id)}}>Anular cosecha</button>}</td></tr>)}</tbody></table></div>}</section>
   </>}
   {!loading&&!error&&view==='storage'&&<CometaStorage data={data} canWrite={canWrite} onEdit={store=>open('store',store)} onRemove={setRemovingBag}/>}
-  {!loading&&!error&&view==='storage'&&<section className="panel"><div className="section-title"><h4>Historial de grano</h4><label className="field">Buscar<input autoComplete="off" type="search" value={filter} onChange={event=>setFilter(event.target.value)} placeholder="Lote, cultivo, silo, detalle o referencia"/></label></div>{!visibleGroups.length?<p className="empty-state">Sin operaciones para mostrar.</p>:<div className="responsive-table"><table className="cometa-grain-table"><thead><tr>{['Fecha','Operación','Origen de cosecha','Desde','Hasta / detalle','Toneladas','Referencia','Estado','Acciones'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visibleGroups.map(group=>{const row=group.events[0],multiple=group.events.length>1,total=group.events.reduce((sum,event)=>sum+Number(event.tonnes),0);return <tr key={group.id}><td>{dateLabel(row.event_date)}</td><td>{grainEventName(row)}</td><td>{group.events.map(event=><span className="cometa-history-part" key={event.id}>{harvestLabel(harvestById.get(event.harvest_id))}{multiple?' · '+tonnes(event.tonnes):''}</span>)}</td><td>{group.events.map(event=><span className="cometa-history-part" key={event.id}>{event.source_id?storeLabel(storeById.get(event.source_id)):'Cosecha'}{multiple?' · '+tonnes(event.tonnes):''}</span>)}</td><td>{row.destination_id&&<span className="cometa-history-part">{storeLabel(storeById.get(row.destination_id))}</span>}{row.recipient||(!row.destination_id?(row.kind==='direct_sale'?'Venta directa desde cosecha':'Salida de mercadería'):'')}</td><td>{tonnes(total)}</td><td>{row.reference||'-'}</td><td>{row.voided_at?'Anulada':'Registrada'}</td><td>{canWrite&&!row.voided_at&&row.kind!=='deposit'&&row.kind!=='direct_sale'&&<button className="small-button" onClick={()=>{setError('');setVoiding(row.operation_id)}}>Anular</button>}</td></tr>})}</tbody></table></div>}</section>}
+  {!loading&&!error&&view==='storage'&&<CometaGrainHistory data={data} canWrite={canWrite} filter={filter} onFilter={setFilter} onVoid={id=>{setError('');setVoiding(id)}} onUnload={setUnloading}/>}
+  {unloading&&<CometaGrainUnloading organization={organization} events={unloading} onClose={()=>setUnloading(null)} onSaved={kg=>{const ids=new Set(unloading.map(row=>row.id));setData(current=>({...current,events:current.events.map(row=>ids.has(row.id)?{...row,unloaded_kg:kg}:row)}));setUnloading(null);setVersion(value=>value+1)}}/>}
   {extracting&&<CometaExtraction initialKind={extracting} organization={organization} data={data} contacts={contacts} contactError={contactError} onClose={()=>setExtracting(null)} onSaved={()=>{setExtracting(null);setVersion(value=>value+1)}}/>}
   {clearing&&<CometaClearStock organization={organization} data={data} onClose={()=>{setClearing(false);setVersion(value=>value+1)}} onSaved={()=>{setClearing(false);setVersion(value=>value+1)}} onReload={()=>setVersion(value=>value+1)}/>}
   {removingBag&&<CometaDeleteBag organization={organization} store={removingBag} onClose={()=>{setRemovingBag(null);setVersion(value=>value+1)}} onSaved={()=>{setRemovingBag(null);setVersion(value=>value+1)}}/>}

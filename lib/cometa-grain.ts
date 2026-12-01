@@ -1,7 +1,7 @@
 export type GrainField={id:string;name:string;hectares?:number|null;deleted_at?:string|null};
 export type GrainStore={id:string;location:string;name:string;kind:'silo'|'bag';capacity:number|null;bag_number?:number|null;archived?:boolean;deleted_at?:string|null};
 export type Harvest={id:string;field_id:string;field_name:string;field_hectares?:number|null;harvest_date:string;campaign:string;season?:'fina'|'gruesa'|null;crop:string;tonnes:number;voided:boolean};
-export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer';source_id:string|null;destination_id:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string};
+export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer';source_id:string|null;destination_id:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null};
 export type GrainData={fields:GrainField[];stores:GrainStore[];harvests:Harvest[];balances:{harvest_id:string;store_id:string;tonnes:number}[];events:GrainEvent[]};
 export const emptyGrain:GrainData={fields:[],stores:[],harvests:[],balances:[],events:[]};
 export function isStoreArchived(store:GrainStore,data:GrainData){
@@ -16,6 +16,15 @@ export function parseTonnes(value:string){
  const amount=Number(text);return Number.isFinite(amount)&&amount>0&&amount<1e11?amount:null;
 }
 export const tonnes=(value:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:3}).format(Number(value||0))+' t';
+export const kilograms=(value:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:0}).format(value)+' kg';
+export function parseKilograms(value:string){
+ const text=value.trim();
+ if(!/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)$/.test(text))return null;
+ const amount=Number(text.replaceAll('.',''));
+ return Number.isSafeInteger(amount)&&amount>=0&&amount<1e14?amount:null;
+}
+export const isTruckEvent=(event:GrainEvent)=>(event.kind==='sale'||event.kind==='direct_sale')&&!event.request?.stock_clear;
+export const loadedKilograms=(events:GrainEvent[])=>events.reduce((sum,event)=>sum+Math.round(Number(event.tonnes)*1000),0);
 export const hectaresLabel=(value?:number|null)=>Number(value)>0?new Intl.NumberFormat('es-AR',{maximumFractionDigits:3}).format(Number(value))+' ha':'Sin superficie';
 export function harvestYield(amount:number,area?:number|null){
  return Number.isFinite(Number(amount))&&Number.isFinite(Number(area))&&Number(area)>0?Number(amount)*10/Number(area):null;
