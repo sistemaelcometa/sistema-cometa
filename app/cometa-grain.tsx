@@ -37,6 +37,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  const [clearing,setClearing]=React.useState(false);
  const [removingBag,setRemovingBag]=React.useState<GrainStore|null>(null);
  const [bagLocationFilter,setBagLocationFilter]=React.useState('');
+ const [collapsedGroups,setCollapsedGroups]=React.useState<GrainStore['kind'][]>([]);
  const [showFields,setShowFields]=React.useState(false);
  const [campaignFilter,setCampaignFilter]=React.useState<string|null>(null);
  const [harvestStart,setHarvestStart]=React.useState<Harvest|null>(null);
@@ -55,6 +56,9 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  },[organization]);
  function open(kind:typeof form,item:GrainStore|GrainField|null=null,initialStoreKind?:GrainStore['kind']){setStoreStart(initialStoreKind);setEditing(item);setForm(kind)}
  function openHarvest(harvest:Harvest|null=null){setHarvestStart(harvest);open('harvest')}
+ function toggleStorageGroup(kind:GrainStore['kind']){
+  setCollapsedGroups(current=>current.includes(kind)?current.filter(group=>group!==kind):[...current,kind]);
+ }
  function saved(_store?:GrainStore,keepOpen=false){
   if(!keepOpen)setForm(null);
   setVersion(value=>value+1);
@@ -85,7 +89,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
    <HarvestLotSummary harvests={visibleHarvests} fields={fields} canWrite={canWrite} onAdd={openHarvest}/>
    <section className="panel"><h4>Historial de cosechas</h4>{!visibleHarvests.length?<p className="empty-state">{selectedCampaign?'No hay cosechas registradas para esta campaña.':'Todavía no hay cosechas registradas.'}</p>:<div className="responsive-table"><table className="cometa-grain-table"><thead><tr>{['Fecha','Lote','Campaña','Tipo','Cultivo','Superficie','Cosechado','Rendimiento','Estado','Acciones'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visibleHarvests.map(row=><tr key={row.id}><td>{dateLabel(row.harvest_date)}</td><td>{row.field_name}</td><td>{row.campaign}</td><td>{row.season==='fina'?'Fina':row.season==='gruesa'?'Gruesa':'Sin especificar'}</td><td>{row.crop}</td><td>{hectaresLabel(row.field_hectares)}</td><td>{tonnes(row.tonnes)}</td><td>{yieldLabel(row.tonnes,row.field_hectares)}</td><td>{row.voided?'Anulada':'Registrada'}</td><td>{canWrite&&!row.voided&&<button className="small-button" onClick={()=>{setError('');setVoiding(row.id)}}>Anular cosecha</button>}</td></tr>)}</tbody></table></div>}</section>
   </>}
-  {!loading&&!error&&view==='storage'&&<CometaStorage data={data} canWrite={canWrite} bagLocation={bagLocationFilter} onBagLocationChange={setBagLocationFilter} onEdit={store=>open('store',store)} onRemove={setRemovingBag} onAddPlant={()=>open('store',null,'plant')} onSellFromPlant={setExtracting}/>}
+  {!loading&&!error&&view==='storage'&&<CometaStorage data={data} canWrite={canWrite} bagLocation={bagLocationFilter} onBagLocationChange={setBagLocationFilter} onEdit={store=>open('store',store)} onRemove={setRemovingBag} onAddPlant={()=>open('store',null,'plant')} onSellFromPlant={setExtracting} collapsedGroups={collapsedGroups} onToggleGroup={toggleStorageGroup}/>}
   {!loading&&!error&&view==='storage'&&<CometaGrainHistory data={data} canWrite={canWrite} filter={filter} onFilter={setFilter} onVoid={id=>{setError('');setVoiding(id)}} onUnload={setUnloading}/>}
   {unloading&&<CometaGrainUnloading organization={organization} events={unloading} plantName={data.stores.find(store=>store.id===unloading[0].delivery_plant_id)?.name} onClose={()=>setUnloading(null)} onSaved={weights=>{const ids=new Set(unloading.map(row=>row.id));setData(current=>({...current,events:current.events.map(row=>ids.has(row.id)?{...row,...weights}:row)}));setUnloading(null);setVersion(value=>value+1)}}/>}
   {extracting&&<CometaExtraction initialKind={typeof extracting==='string'?extracting:'sale'} sourcePlant={typeof extracting==='string'?undefined:extracting} organization={organization} data={data} contacts={contacts} contactError={contactError} onClose={()=>setExtracting(null)} onSaved={()=>{setExtracting(null);setVersion(value=>value+1)}}/>}

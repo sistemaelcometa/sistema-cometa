@@ -3023,8 +3023,12 @@ button:disabled {
   .monthly-reminder-actions { flex-direction: column; }
 }
 .cometa-storage-group { display: grid; gap: 16px; min-width: 0; }
-.cometa-storage-group > .section-title { margin: 0; }
+.cometa-storage-group > .section-title { margin: 0; flex-wrap: wrap; align-items: center; }
 .cometa-storage-group > .section-title h4 { margin: 0; font-size: 18px; font-weight: 800; }
+.cometa-storage-group-body:not([hidden]) { display: grid; gap: 16px; min-width: 0; }
+.cometa-storage-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+.cometa-storage-toggle .collapse-arrow { color: var(--brand-blue); }
+.cometa-storage-toggle:hover .collapse-arrow { background: var(--button-soft-hover); }
 .cometa-bag-location { width: min(100%, 220px); min-width: 0; }
 .cometa-bag-help { margin: 0; color: var(--muted-foreground); font-size: 13px; }
 .cometa-store-contents { display: grid; grid-template-columns: 132px minmax(0,1fr); align-items: center; gap: 16px; }
