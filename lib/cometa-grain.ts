@@ -1,7 +1,8 @@
 export type GrainField={id:string;name:string;hectares?:number|null;deleted_at?:string|null};
 export type GrainStore={id:string;location:string;name:string;kind:'silo'|'bag';capacity:number|null;bag_number?:number|null;archived?:boolean;deleted_at?:string|null};
 export type Harvest={id:string;field_id:string;field_name:string;field_hectares?:number|null;harvest_date:string;campaign:string;season?:'fina'|'gruesa'|null;crop:string;tonnes:number;voided:boolean};
-export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer';source_id:string|null;destination_id:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null};
+export type GrainUnloading={unloaded_kg:number;shrinkage_kg:number|null};
+export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer';source_id:string|null;destination_id:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null;shrinkage_kg?:number|null};
 export type GrainData={fields:GrainField[];stores:GrainStore[];harvests:Harvest[];balances:{harvest_id:string;store_id:string;tonnes:number}[];events:GrainEvent[]};
 export const emptyGrain:GrainData={fields:[],stores:[],harvests:[],balances:[],events:[]};
 export function isStoreArchived(store:GrainStore,data:GrainData){

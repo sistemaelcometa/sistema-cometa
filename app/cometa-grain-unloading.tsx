@@ -2,21 +2,32 @@
 import * as React from "react";
 import {supabase} from "@/lib/supabase/client";
 import {kilograms,loadedKilograms,parseKilograms} from "@/lib/cometa-grain";
-import type {GrainEvent} from "@/lib/cometa-grain";
+import type {GrainEvent,GrainUnloading} from "@/lib/cometa-grain";
 
-export function CometaGrainUnloading({organization,events,onClose,onSaved}:{organization:string;events:GrainEvent[];onClose:()=>void;onSaved:(kg:number)=>void}){
- const row=events[0],previous=row.unloaded_kg??null,loaded=loadedKilograms(events);
- const [amount,setAmount]=React.useState(previous===null?'':new Intl.NumberFormat('es-AR').format(previous)),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
- const working=React.useRef(false),input=React.useRef<HTMLInputElement>(null),parsed=parseKilograms(amount);
+const formatInput=(value:number|null)=>value===null?'':new Intl.NumberFormat('es-AR').format(value);
+
+export function CometaGrainUnloading({organization,events,onClose,onSaved}:{organization:string;events:GrainEvent[];onClose:()=>void;onSaved:(unloading:GrainUnloading)=>void}){
+ const row=events[0],previous=row.unloaded_kg??null,previousShrinkage=row.shrinkage_kg??null,loaded=loadedKilograms(events);
+ const [amount,setAmount]=React.useState(()=>formatInput(previous));
+ const [shrinkage,setShrinkage]=React.useState(()=>formatInput(previousShrinkage));
+ const [busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+ const working=React.useRef(false),input=React.useRef<HTMLInputElement>(null);
+ const parsed=parseKilograms(amount),discount=parseKilograms(shrinkage);
+ const available=parsed!==null&&discount!==null&&discount<=parsed?parsed-discount:null;
  React.useEffect(()=>{input.current?.focus()},[]);
  async function save(event:React.FormEvent){
   event.preventDefault();if(working.current||!supabase)return;
   if(parsed===null){setError('Ingresá kilogramos enteros. Por ejemplo: 29000 o 29.000.');return}
+  if(shrinkage.trim()&&available===null){setError('Ingresá una merma en kilos enteros, entre cero y los kilos descargados.');return}
   working.current=true;setBusy(true);setError('');
   try{
-   const {data,error:saveError}=await supabase.rpc('save_cometa_grain_unloading',{target_organization_id:organization,target_event_id:row.id,entry_unloaded_kg:parsed,expected_unloaded_kg:previous});
+   const {data,error:saveError}=await supabase.rpc('save_cometa_grain_unloading',{
+    target_organization_id:organization,target_event_id:row.id,
+    entry_unloaded_kg:parsed,expected_unloaded_kg:previous,
+    entry_shrinkage_kg:discount,expected_shrinkage_kg:previousShrinkage,
+   });
    if(saveError)throw saveError;
-   onSaved(Number(data.unloaded_kg));
+   onSaved({unloaded_kg:Number(data.unloaded_kg),shrinkage_kg:data.shrinkage_kg==null?null:Number(data.shrinkage_kg)});
   }catch(err){setError((err as {message?:string}).message||'No se pudo guardar la descarga. Podés reintentar.')}
   finally{working.current=false;setBusy(false)}
  }
@@ -26,8 +37,11 @@ export function CometaGrainUnloading({organization,events,onClose,onSaved}:{orga
   <p>Cargados: <strong>{kilograms(loaded)}</strong></p>
   <form className="modal-form" autoComplete="off" onSubmit={save}>
    <label>Kilogramos descargados<input ref={input} autoComplete="off" inputMode="numeric" required disabled={busy} value={amount} onChange={event=>setAmount(event.target.value)} placeholder="Ej.: 29.000"/></label>
+   <label>Merma (kg)<input autoComplete="off" inputMode="numeric" disabled={busy} value={shrinkage} onChange={event=>setShrinkage(event.target.value)} placeholder="Ej.: 2.000"/></label>
+   <small>Ingresá 0 si no hubo merma. Si todavía no tenés el dato, podés completarlo después.</small>
+   {available!==null&&<p aria-live="polite">Kilogramos disponibles <strong>{kilograms(available)}</strong></p>}
    {parsed!==null&&<p>Diferencia (carga − descarga): <strong>{kilograms(loaded-parsed)}</strong></p>}
-   <small>El stock conserva la cantidad cargada. Este dato registra el peso recibido en destino.</small>
+   <small>El stock se calcula con el peso cargado en origen.</small>
    {error&&<p className="warning-box" role="alert">{error}</p>}
    <div className="modal-actions"><button className="secondary-button" type="button" disabled={busy} onClick={onClose}>Cancelar</button><button className="primary-button" type="submit" disabled={busy}>{busy?'Guardando...':'Guardar descarga'}</button></div>
   </form>

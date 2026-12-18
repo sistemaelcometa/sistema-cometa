@@ -69,7 +69,42 @@ test('unloading is independent of stock and cash; one weighing per truck, separa
   await q("insert into cometa_grain_events(id,operation_id,organization_id,harvest_id,event_date,kind,tonnes) values($1,$2,$3,$2,'2026-11-01','direct_sale',1)",[foreignEvent,foreignHarvest,other]);
   await q('insert into cometa_grain_unloadings(event_id,organization_id,unloaded_kg) values($1,$2,900)',[foreignEvent,other]);await assert.rejects(save(foreignEvent,1),/solo se registra/);
   const stored=await q('select * from cometa_grain_unloadings order by event_id');await db.exec(migration);assert.deepEqual(await q('select * from cometa_grain_unloadings order by event_id'),stored);
+
+  const shrinkageMigration=await read('supabase/migrations/090_cometa_truck_shrinkage.sql');
+  await db.exec(shrinkageMigration);
+  const withShrinkage=async(id,unloaded,shrinkage,expectedUnloaded,expectedShrinkage)=>(await q(
+   'select * from save_cometa_grain_unloading($1,$2,$3,$4,$5,$6)',[org,id,unloaded,expectedUnloaded,shrinkage,expectedShrinkage]
+  ))[0];
+  const previousTruck=(await report()).events.find(e=>e.id===parts[0].id);
+  assert.equal(Number(previousTruck.unloaded_kg),31000);
+  assert.equal(previousTruck.shrinkage_kg,null);
+  await save(parts[0].id,20000,31000);
+  const beforeShrinkage=await report(),beforeShrinkagePhysical=await physical();
+  const received=await withShrinkage(parts[1].id,20000,2000,20000,null);
+  assert.equal(received.event_id,saved.event_id);
+  assert.equal(Number(received.unloaded_kg)-Number(received.shrinkage_kg),18000);
+  const auditCount=await q("select count(*)::int as n from audit_logs where action='cometa_grain_unloading_saved'");
+  assert.deepEqual(await withShrinkage(parts[0].id,20000,2000,20000,null),received);
+  assert.deepEqual(await q("select count(*)::int as n from audit_logs where action='cometa_grain_unloading_saved'"),auditCount);
+  await assert.rejects(withShrinkage(parts[0].id,20000,1500,20000,null),/cambio en otra pantalla/);
+  await assert.rejects(save(parts[0].id,20000,20000),/cambio en otra pantalla/);
+  for(const invalid of [-1,20001,2000.5,'NaN','Infinity','-Infinity']){
+   await assert.rejects(withShrinkage(parts[0].id,20000,invalid,20000,2000),/merma/);
+  }
+  const withoutDiscount=await withShrinkage(parts[0].id,20000,0,20000,2000);
+  assert.equal(Number(withoutDiscount.shrinkage_kg),0);
+  const pending=await withShrinkage(parts[0].id,20000,null,20000,0);
+  assert.equal(pending.shrinkage_kg,null);
+  await withShrinkage(parts[0].id,20000,2000,20000,null);
+  const afterShrinkage=await report();
+  assert.ok(afterShrinkage.events.filter(event=>event.operation_id===truck).every(event=>Number(event.shrinkage_kg)===2000));
+  assert.equal(afterShrinkage.events.find(event=>event.id===directs[0].id).shrinkage_kg,null);
+  assert.deepEqual(afterShrinkage.balances,beforeShrinkage.balances);
+  assert.deepEqual(await physical(),beforeShrinkagePhysical);
+  await db.exec(shrinkageMigration);
+  assert.deepEqual(await report(),afterShrinkage);
   await q("update organization_members set role='viewer' where organization_id=$1",[org]);await assert.rejects(save(parts[0].id,29000,31000),/permisos/);await report();
+  await assert.rejects(withShrinkage(parts[0].id,20000,0,20000,2000),/permisos/);
   await db.exec('set role authenticated');assert.equal((await q('select count(*)::int as n from cometa_grain_unloadings where organization_id=$1',[other]))[0].n,0);
   await assert.rejects(q('update cometa_grain_unloadings set unloaded_kg=1'),/permission denied/);await assert.rejects(q('delete from cometa_grain_unloadings'),/permission denied/);await db.exec('reset role');
   assert.equal((await q('select count(*)::int as n from cometa_movements'))[0].n,0);
