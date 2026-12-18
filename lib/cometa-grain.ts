@@ -69,18 +69,37 @@ export function bagReferenceTonnes(storeId:string,events:GrainEvent[]){
  for(const {event} of timeline){const quantity=Math.round(Number(event.tonnes)*1000);stockKg+=(event.destination_id===storeId?quantity:0)-(event.source_id===storeId?quantity:0);peakKg=Math.max(peakKg,stockKg)}
  return peakKg/1000;
 }
+const normalizeCrop=(value:string)=>value.trim().toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+
+export function harvestLotKey(fieldId:string,campaign:string,crop:string){
+ return JSON.stringify([fieldId,campaign,normalizeCrop(crop)]);
+}
+
+export function harvestLotTotals(harvests:Harvest[]){
+ const lots=new Map<string,{key:string;latest:Harvest;kilograms:number}>();
+ for(const harvest of harvests){
+  if(harvest.voided)continue;
+  const key=harvestLotKey(harvest.field_id,harvest.campaign,harvest.crop);
+  const kilograms=Math.round(Number(harvest.tonnes)*1000);
+  const lot=lots.get(key);
+  if(lot){
+   lot.kilograms+=kilograms;
+   if(harvest.harvest_date>lot.latest.harvest_date)lot.latest=harvest;
+  }else lots.set(key,{key,latest:harvest,kilograms});
+ }
+ return Array.from(lots.values()).sort((a,b)=>a.latest.field_name.localeCompare(b.latest.field_name,'es')||b.latest.campaign.localeCompare(a.latest.campaign)||a.latest.crop.localeCompare(b.latest.crop,'es'));
+}
+
 export function harvestCropTotals(data:GrainData){
- const normalize=(value:string)=>value.trim().toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  const totals=[{key:'maiz',name:'Maíz',harvestedKg:0,storedKg:0},{key:'soja',name:'Soja',harvestedKg:0,storedKg:0},{key:'trigo',name:'Trigo',harvestedKg:0,storedKg:0}];
  const harvests=new Map(data.harvests.filter(row=>!row.voided).map(row=>[row.id,row]));
- for(const harvest of harvests.values()){const item=totals.find(item=>item.key===normalize(harvest.crop));if(item)item.harvestedKg+=Math.round(Number(harvest.tonnes)*1000)}
- for(const balance of data.balances){const harvest=harvests.get(balance.harvest_id),item=harvest&&totals.find(item=>item.key===normalize(harvest.crop));if(item)item.storedKg+=Math.round(Number(balance.tonnes)*1000)}
+ for(const harvest of harvests.values()){const item=totals.find(item=>item.key===normalizeCrop(harvest.crop));if(item)item.harvestedKg+=Math.round(Number(harvest.tonnes)*1000)}
+ for(const balance of data.balances){const harvest=harvests.get(balance.harvest_id),item=harvest&&totals.find(item=>item.key===normalizeCrop(harvest.crop));if(item)item.storedKg+=Math.round(Number(balance.tonnes)*1000)}
  return totals.map(({key,name,harvestedKg,storedKg})=>({key,name,harvested:harvestedKg/1000,stored:storedKg/1000}));
 }
 export function storageCropTotals(data:GrainData){
- const normalize=(value:string)=>value.trim().toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  const totals=[{key:'maiz',name:'Maíz',fixedKg:0,bagKg:0},{key:'soja',name:'Soja',fixedKg:0,bagKg:0},{key:'trigo',name:'Trigo',fixedKg:0,bagKg:0}];
  const harvests=new Map(data.harvests.filter(row=>!row.voided).map(row=>[row.id,row])),stores=new Map(data.stores.map(row=>[row.id,row]));
- for(const balance of data.balances){const harvest=harvests.get(balance.harvest_id),store=stores.get(balance.store_id),item=harvest&&totals.find(item=>item.key===normalize(harvest.crop));if(!item||!store)continue;const amount=Math.round(Number(balance.tonnes)*1000);if(store.kind==='silo')item.fixedKg+=amount;else item.bagKg+=amount}
+ for(const balance of data.balances){const harvest=harvests.get(balance.harvest_id),store=stores.get(balance.store_id),item=harvest&&totals.find(item=>item.key===normalizeCrop(harvest.crop));if(!item||!store)continue;const amount=Math.round(Number(balance.tonnes)*1000);if(store.kind==='silo')item.fixedKg+=amount;else item.bagKg+=amount}
  return totals.map(({key,name,fixedKg,bagKg})=>({key,name,stored:(fixedKg+bagKg)/1000,fixed:fixedKg/1000,bags:bagKg/1000}));
 }

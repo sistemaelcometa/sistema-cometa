@@ -3,8 +3,24 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
+import {harvestLotTotals} from '../lib/cometa-grain.ts';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 function fn(source,name){const start=source.indexOf('create or replace function '+name+'(');return source.slice(start,source.indexOf('$$;',source.indexOf('as $$',start))+3)}
+
+test('lot totals add valid loads across dates and keep campaigns, crops and lot identities separate',()=>{
+ const first={id:'first',field_id:'north',field_name:'Lote Norte',harvest_date:'2026-12-10',campaign:'2026/27',crop:'Maíz',tonnes:30.125,voided:false};
+ const later={...first,id:'later',harvest_date:'2026-12-11',crop:'maiz',tonnes:39.875};
+ const totals=harvestLotTotals([
+  first,later,
+  {...later,id:'voided',tonnes:100,voided:true},
+  {...first,id:'old',campaign:'2025/26',tonnes:2},
+  {...first,id:'other-crop',crop:'Soja',tonnes:3},
+  {...first,id:'other-lot',field_id:'new-north',tonnes:4},
+ ]);
+ assert.equal(totals.length,4);
+ assert.equal(totals.find(lot=>lot.latest.id==='later')?.kilograms,70000);
+ assert.deepEqual(totals.filter(lot=>lot.latest.id!=='later').map(lot=>lot.kilograms).sort(),[2000,3000,4000]);
+});
 
 test('grain ledger balances split harvests, transfers and sales, preserving origins, permissions and corrections',async()=>{
  const db=new PGlite(),org=randomUUID(),other=randomUUID(),actor=randomUUID();
