@@ -37,7 +37,14 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  const [clearing,setClearing]=React.useState(false);
  const [removingBag,setRemovingBag]=React.useState<GrainStore|null>(null);
  const [bagLocationFilter,setBagLocationFilter]=React.useState('');
- const [collapsedGroups,setCollapsedGroups]=React.useState<GrainStore['kind'][]>([]);
+ const collapsedGroupsKey='cometa:collapsed-storage:'+organization;
+ const [collapsedGroups,setCollapsedGroups]=React.useState<GrainStore['kind'][]>(()=>{
+  if(view!=='storage'||typeof window==='undefined')return [];
+  try{
+   const saved=window.sessionStorage.getItem(collapsedGroupsKey)?.split(',')??[];
+   return saved.filter(group=>group==='silo'||group==='bag'||group==='plant');
+  }catch{return []}
+ });
  const [showFields,setShowFields]=React.useState(false);
  const [campaignFilter,setCampaignFilter]=React.useState<string|null>(null);
  const [harvestStart,setHarvestStart]=React.useState<Harvest|null>(null);
@@ -57,7 +64,9 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  function open(kind:typeof form,item:GrainStore|GrainField|null=null,initialStoreKind?:GrainStore['kind']){setStoreStart(initialStoreKind);setEditing(item);setForm(kind)}
  function openHarvest(harvest:Harvest|null=null){setHarvestStart(harvest);open('harvest')}
  function toggleStorageGroup(kind:GrainStore['kind']){
-  setCollapsedGroups(current=>current.includes(kind)?current.filter(group=>group!==kind):[...current,kind]);
+  const next=collapsedGroups.includes(kind)?collapsedGroups.filter(group=>group!==kind):[...collapsedGroups,kind];
+  setCollapsedGroups(next);
+  try{window.sessionStorage.setItem(collapsedGroupsKey,next.join(','))}catch{/* El plegado funciona durante la visita si el almacenamiento está bloqueado. */}
  }
  function saved(_store?:GrainStore,keepOpen=false){
   if(!keepOpen)setForm(null);
