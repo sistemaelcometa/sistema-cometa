@@ -34,8 +34,8 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
  const plant=await addPlant('Planta Norte','Luxardo'),second=await addPlant('Planta Sur');
  await assert.rejects(addPlant('planta norte','Otra localidad'),/Ya existe una planta/);
  const date='2026-01-10';
- async function harvest(allocations,total,id=randomUUID()){
-  await q("select register_cometa_harvest_with_season($1,$2,$3,$4,'2025/26','Maíz',$5,$6,'gruesa')",[org,id,date,field,total,JSON.stringify(allocations)]);
+ async function harvest(allocations,total,id=randomUUID(),crop='Maíz'){
+  await q("select register_cometa_harvest_with_season($1,$2,$3,$4,'2025/26',$7,$5,$6,'gruesa')",[org,id,date,field,total,JSON.stringify(allocations),crop]);
   return id;
  }
  const dispatch=(store_id,tonnes,reference)=>({kind:'delivery',store_id,tonnes,reference});
@@ -101,4 +101,66 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
  assert.deepEqual((await report()).balances,[]);
  await assert.rejects(receive(first,20000,2000),/no esta vigente/);
  assert.deepEqual(await q('select id from cometa_movements'),[]);
+
+ await t.test('a truck from a silo and a bag debits both origins and credits one net weight by harvest',async()=>{
+  const oldData=await report(),migration=await read('092_cometa_store_plant_deliveries.sql');
+  await db.exec(migration);
+  assert.deepEqual(await report(),oldData);
+  const bag=(await q("select save_cometa_grain_store($1,'bag','Bolsa','Campo',null,null,$2) as store",[org,randomUUID()]))[0].store.id;
+  const h1=await harvest([{kind:'deposit',store_id:silo,tonnes:10}],10);
+  const h2=await harvest([{kind:'deposit',store_id:bag,tonnes:20}],20);
+  const differentCrop=await harvest([{kind:'deposit',store_id:silo,tonnes:1}],1,randomUUID(),'Soja');
+  const dispatchDate='2026-01-11',receiptDate='2026-01-12',operation=randomUUID();
+  const sources=[{source_id:silo,harvest_id:h1,tonnes:10},{source_id:bag,harvest_id:h2,tonnes:20}];
+  async function send(rows,id=randomUUID(),to=plant,reference='DD 333 DD'){
+   await q("select register_cometa_grain_batch($1,$2,$3,'delivery',$4,$5,'',$6)",[org,id,dispatchDate,JSON.stringify(rows),to,reference]);
+  }
+  await assert.rejects(send(sources,randomUUID(),foreign),/planta de destino activa/);
+  await assert.rejects(send(sources,randomUUID(),plant,''),/Identifica el camion/);
+  await assert.rejects(send([...sources,{source_id:silo,harvest_id:differentCrop,tonnes:1}]),/un solo cultivo/);
+  await assert.rejects(send([sources[0],{...sources[1],tonnes:20.001}]),/saldo disponible/);
+  const pendingId=randomUUID();
+  await send([sources[0]],pendingId);
+  await cancel(pendingId);
+  await send(sources,operation);
+  await send(sources,operation);
+  await assert.rejects(send([sources[0]],operation),/existe con otros datos/);
+  const dispatched=await report();
+  assert.equal(await stock(plant),0);
+  assert.equal(await stock(bag),0);
+  assert.ok(!dispatched.balances.some(row=>row.harvest_id===h1||row.harvest_id===h2));
+  assert.equal(dispatched.stores.find(store=>store.id===bag).archived,true);
+  assert.equal(dispatched.harvests.find(h=>h.id===h1).tonnes,10);
+  const [secondPart,firstPart]=dispatched.events.filter(event=>event.operation_id===operation);
+  await assert.rejects(receive(secondPart.id,29001,1000,null,date),/fecha de recepcion/);
+  const weighed=await receive(secondPart.id,29001,null,null,receiptDate);
+  assert.equal(weighed.event_id,firstPart.id);
+  assert.equal(await stock(plant),0);
+  const net=await receive(firstPart.id,29001,1000,weighed.updated_at,receiptDate);
+  assert.deepEqual(await receive(secondPart.id,29001,1000,weighed.updated_at,receiptDate),net);
+  await send(sources,operation);
+  let state=await report();
+  assert.deepEqual(state.balances.filter(row=>row.store_id===plant).map(row=>row.tonnes).sort((a,b)=>a-b),[9.334,18.667]);
+  assert.equal(state.events.filter(event=>event.operation_id===operation&&event.receipt_for_event_id).length,2);
+  assert.ok(state.events.filter(event=>event.operation_id===operation&&event.kind==='delivery').every(event=>event.unloaded_kg===29001&&event.shrinkage_kg===1000));
+  await assert.rejects(send([{source_id:plant,harvest_id:h1,tonnes:1}],randomUUID(),second),/silo fijo o silo bolsa/);
+  const plantSale=randomUUID();
+  await q("select register_cometa_grain_batch($1,$2,$3,'sale',$4,null,'Comprador','')",[org,plantSale,receiptDate,JSON.stringify([{source_id:plant,harvest_id:h1,tonnes:9}])]);
+  await assert.rejects(cancel(operation),/operaciones posteriores/);
+  await assert.rejects(receive(secondPart.id,29001,1001,net.updated_at,receiptDate),/Anula las ventas/);
+  await cancel(plantSale);
+  const noDiscount=await receive(secondPart.id,29001,0,net.updated_at,receiptDate);
+  state=await report();
+  assert.deepEqual(state.balances.filter(row=>row.store_id===plant).map(row=>row.tonnes).sort((a,b)=>a-b),[9.667,19.334]);
+  await receive(firstPart.id,29001,null,noDiscount.updated_at,receiptDate);
+  assert.equal(await stock(plant),0);
+  await db.exec(migration);
+  await cancel(operation);
+  assert.equal(await stock(plant),0);
+  state=await report();
+  assert.equal(state.stores.find(store=>store.id===bag).archived,false);
+  assert.equal(state.balances.find(row=>row.harvest_id===h1&&row.store_id===silo).tonnes,10);
+  assert.equal(await stock(bag),20);
+  assert.deepEqual(await q('select id from cometa_movements'),[]);
+ });
 });

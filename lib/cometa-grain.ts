@@ -56,7 +56,8 @@ export function storeStockDescription(store:GrainStore|undefined,data:GrainData)
 export const storeOptionLabel=(store:GrainStore,data:GrainData)=>storeLabel(store)+' — '+storeStockDescription(store,data);
 export const harvestLabel=(harvest?:Harvest)=>harvest?harvest.field_name+' · '+harvest.crop+' · '+harvest.campaign+(harvest.season?' · '+(harvest.season==='fina'?'Fina':'Gruesa'):''):'';
 export function grainEventName(event:GrainEvent){
- return event.request?.stock_clear?'Liquidación de stock':({deposit:'Ingreso de cosecha',direct_sale:'Venta directa desde cosecha',sale:'Extracción de mercadería',transfer:'Traslado',delivery:'Entrega desde cosecha'})[event.kind];
+ if(event.kind==='delivery')return event.source_id?'Entrega a planta':'Entrega desde cosecha';
+ return event.request?.stock_clear?'Liquidación de stock':({deposit:'Ingreso de cosecha',direct_sale:'Venta directa desde cosecha',sale:'Extracción de mercadería',transfer:'Traslado'})[event.kind];
 }
 export function groupGrainEvents(events:GrainEvent[]){
  const groups=new Map<string,{id:string;events:GrainEvent[]}>();

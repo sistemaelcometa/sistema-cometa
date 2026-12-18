@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,grainStoreSummary,harvestLabel,kilograms,storeLabel,tonnes} from "@/lib/cometa-grain";
+import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,grainStoreSummary,groupGrainEvents,harvestLabel,kilograms,storeLabel,tonnes} from "@/lib/cometa-grain";
 import type {GrainData,GrainStore} from "@/lib/cometa-grain";
 
 const cropColors=['#98bd7c','#e3c16c','#84b9d3','#bb9acd','#d4967b','#7db8a8'];
@@ -23,8 +23,9 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
  const options=Array.from(locations).sort(([,a],[,b])=>a.localeCompare(b,'es'));
  const plants=active.filter(store=>store.kind==='plant').sort((a,b)=>a.name.localeCompare(b.name,'es'));
  const pending=new Map<string,number>();
- for(const event of data.events){
-  if(event.kind==='delivery'&&event.delivery_plant_id&&!event.voided_at&&event.shrinkage_kg==null){
+ const pendingDeliveries=data.events.filter(event=>event.kind==='delivery'&&!event.voided_at&&event.shrinkage_kg==null);
+ for(const {events:[event]} of groupGrainEvents(pendingDeliveries)){
+  if(event.delivery_plant_id){
    pending.set(event.delivery_plant_id,(pending.get(event.delivery_plant_id)||0)+1);
   }
  }

@@ -23,7 +23,7 @@ export function CometaGrainHistory({data,canWrite,filter,onFilter,onVoid,onUnloa
      ? available===null?'Merma pendiente':<><strong>{kilograms(available)}</strong><small className="cometa-history-part">Merma {kilograms(Number(shrinkage))}</small></>
      : '—'}</td>
     <td>{row.reference||'-'}</td><td>{valid?(delivery?(available===null?'Pendiente de recepción':'Recibida'):'Registrada'):'Anulada'}{valid&&row.received_on&&<small className="cometa-history-part">{row.received_on.split('-').reverse().join('/')}</small>}</td>
-    <td>{canWrite&&valid&&<div className="inline-actions">{truck&&<button className="small-button" onClick={()=>onUnload(group.events)}>{delivery?(available===null?'Registrar recepción':'Editar recepción'):unloaded===null?'Registrar descarga':'Editar descarga'}</button>}{(row.kind==='sale'||row.kind==='transfer')&&<button className="small-button" onClick={()=>onVoid(row.operation_id)}>Anular</button>}</div>}</td>
+    <td>{canWrite&&valid&&<div className="inline-actions">{truck&&<button className="small-button" onClick={()=>onUnload(group.events)}>{delivery?(available===null?'Registrar recepción':'Editar recepción'):unloaded===null?'Registrar descarga':'Editar descarga'}</button>}{(row.kind==='sale'||row.kind==='transfer'||delivery&&row.source_id)&&<button className="small-button" onClick={()=>onVoid(row.operation_id)}>Anular</button>}</div>}</td>
    </tr>;
   })}</tbody></table></div>}
  </section>;
