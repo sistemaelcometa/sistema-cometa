@@ -9,7 +9,7 @@ export function CometaClearStock({organization,data,onClose,onSaved,onReload}:{o
  const [store,setStore]=React.useState(''),[date,setDate]=React.useState(argentinaDay),[detail,setDetail]=React.useState(''),[reference,setReference]=React.useState(''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
  const working=React.useRef(false),attempt=React.useRef<{signature:string;id:string}|null>(null);
  const balances=data.balances.filter(row=>row.store_id===store&&Number(row.tonnes)>0),total=balances.reduce((sum,row)=>sum+Math.round(Number(row.tonnes)*1000),0)/1000;
- const stores=data.stores.filter(item=>data.balances.some(row=>row.store_id===item.id&&Number(row.tonnes)>0));
+ const stores=data.stores.filter(item=>item.kind!=='plant'&&data.balances.some(row=>row.store_id===item.id&&Number(row.tonnes)>0));
  async function save(event:React.FormEvent){
   event.preventDefault();if(working.current||!supabase)return;
   if(!balances.length||!detail.trim()){setError('Elegí un silo con stock y completá el motivo.');return}

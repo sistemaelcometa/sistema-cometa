@@ -1,13 +1,13 @@
 "use client";
 import * as React from "react";
-import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,harvestLabel,storeLabel,tonnes} from "@/lib/cometa-grain";
+import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,grainStoreSummary,harvestLabel,kilograms,storeLabel,tonnes} from "@/lib/cometa-grain";
 import type {GrainData,GrainStore} from "@/lib/cometa-grain";
 
 const cropColors=['#98bd7c','#e3c16c','#84b9d3','#bb9acd','#d4967b','#7db8a8'];
 const cropKey=(crop:string)=>crop.trim().toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function cropColor(crop:string){const key=cropKey(crop),known:Record<string,string>={soja:'#98bd7c',maiz:'#e3c16c',trigo:'#d4967b',girasol:'#bb9acd',sorgo:'#84b9d3'};if(known[key])return known[key];let hash=0;for(const letter of key)hash=(hash*31+letter.charCodeAt(0))>>>0;return cropColors[hash%cropColors.length]}
 
-export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onEdit,onRemove}:{data:GrainData;canWrite:boolean;bagLocation:string;onBagLocationChange:(location:string)=>void;onEdit:(store:GrainStore)=>void;onRemove:(store:GrainStore)=>void}){
+export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onEdit,onRemove,onAddPlant,onSellFromPlant}:{data:GrainData;canWrite:boolean;bagLocation:string;onBagLocationChange:(location:string)=>void;onEdit:(store:GrainStore)=>void;onRemove:(store:GrainStore)=>void;onAddPlant:()=>void;onSellFromPlant:(plant:GrainStore)=>void}){
  const active=availableGrainStores(data);
  const allArchived=data.stores.filter(store=>!store.deleted_at&&isStoreArchived(store,data));
  const locationKey=grainLocationKey(bagLocation);
@@ -21,6 +21,13 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
   if(key&&!locations.has(key))locations.set(key,location.trim());
  }
  const options=Array.from(locations).sort(([,a],[,b])=>a.localeCompare(b,'es'));
+ const plants=active.filter(store=>store.kind==='plant').sort((a,b)=>a.name.localeCompare(b.name,'es'));
+ const pending=new Map<string,number>();
+ for(const event of data.events){
+  if(event.kind==='delivery'&&event.delivery_plant_id&&!event.voided_at&&event.shrinkage_kg==null){
+   pending.set(event.delivery_plant_id,(pending.get(event.delivery_plant_id)||0)+1);
+  }
+ }
  return <>{([{kind:'silo',title:'Silos fijos'},{kind:'bag',title:'Silos bolsa'}] as const).map(group=>{
   const isBag=group.kind==='bag';
   const stores=active.filter(store=>store.kind===group.kind&&(!isBag||matchesLocation(store)));
@@ -45,7 +52,22 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
    {isBag&&<p className="cometa-bag-help">El 100% corresponde a la carga de referencia de cada bolsa. Si la llenás en varias veces, se toma la mayor cantidad almacenada; las extracciones reducen el porcentaje.</p>}
    {stores.length===0?<p className="empty-state">{emptyMessage}</p>:<div className="cometa-store-grid">{stores.map(store=><GrainStoreCard key={store.id} store={store} data={data} canWrite={canWrite} onEdit={()=>onEdit(store)} onRemove={()=>onRemove(store)}/>)}</div>}
   </section>;
- })}{archived.length>0&&<details className="cometa-origin-details"><summary>Silos bolsa archivados ({archived.length})</summary><div className="cometa-lot-list cometa-manager-list">{archived.map(store=><div key={store.id}><span><strong>{storeLabel(store)}</strong><small className="payment-allocation-detail">Archivada · Sin existencias</small></span>{canWrite&&<button className="small-button danger-icon-button" onClick={()=>onRemove(store)}>Eliminar</button>}</div>)}</div></details>}</>;
+ })}{archived.length>0&&<details className="cometa-origin-details"><summary>Silos bolsa archivados ({archived.length})</summary><div className="cometa-lot-list cometa-manager-list">{archived.map(store=><div key={store.id}><span><strong>{storeLabel(store)}</strong><small className="payment-allocation-detail">Archivada · Sin existencias</small></span>{canWrite&&<button className="small-button danger-icon-button" onClick={()=>onRemove(store)}>Eliminar</button>}</div>)}</div></details>}
+ <section className="cometa-storage-group" aria-label="Plantas de acopio">
+  <div className="section-title"><h4>Plantas de acopio</h4>{canWrite&&<button className="secondary-button" onClick={onAddPlant}>Agregar planta</button>}</div>
+  {!plants.length?<p className="empty-state">Todavía no hay plantas de acopio registradas.</p>:<div className="cometa-store-grid">{plants.map(plant=>{
+   const {total,crops}=grainStoreSummary(plant,data),trucks=pending.get(plant.id)||0;
+   return <article key={plant.id} className="panel cometa-store-card" aria-label={plant.name}>
+    <div className="section-title"><div><h4>{plant.name}</h4>{plant.location!==plant.name&&<small>{plant.location}</small>}</div>{canWrite&&<button className="small-button" onClick={()=>onEdit(plant)}>Editar</button>}</div>
+    <div className="cometa-store-summary">
+     <strong className="cometa-stock-amount">{kilograms(Math.round(total*1000))} disponibles</strong>
+     {trucks>0&&<small>{trucks===1?'1 camión pendiente de recepción':trucks+' camiones pendientes de recepción'}</small>}
+     {crops.length>0&&<ul className="cometa-crop-list">{crops.map(crop=><li key={crop.name}><span><i style={{background:cropColor(crop.name)}} aria-hidden="true"/>{crop.name}</span><strong>{kilograms(Math.round(crop.tonnes*1000))}</strong></li>)}</ul>}
+    </div>
+    {canWrite&&total>0&&<div className="inline-actions"><button className="primary-button" onClick={()=>onSellFromPlant(plant)}>Vender desde esta planta</button></div>}
+   </article>;
+  })}</div>}
+ </section></>;
 }
 
 function GrainStoreCard({store,data,canWrite,onEdit,onRemove}:{store:GrainStore;data:GrainData;canWrite:boolean;onEdit:()=>void;onRemove:()=>void}){

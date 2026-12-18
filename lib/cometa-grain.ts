@@ -1,8 +1,8 @@
 export type GrainField={id:string;name:string;hectares?:number|null;deleted_at?:string|null};
-export type GrainStore={id:string;location:string;name:string;kind:'silo'|'bag';capacity:number|null;bag_number?:number|null;archived?:boolean;deleted_at?:string|null};
+export type GrainStore={id:string;location:string;name:string;kind:'silo'|'bag'|'plant';capacity:number|null;bag_number?:number|null;archived?:boolean;deleted_at?:string|null};
 export type Harvest={id:string;field_id:string;field_name:string;field_hectares?:number|null;harvest_date:string;campaign:string;season?:'fina'|'gruesa'|null;crop:string;tonnes:number;voided:boolean};
-export type GrainUnloading={unloaded_kg:number;shrinkage_kg:number|null};
-export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer';source_id:string|null;destination_id:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null;shrinkage_kg?:number|null};
+export type GrainUnloading={unloaded_kg:number;shrinkage_kg:number|null;received_on?:string;unloading_updated_at?:string};
+export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer'|'delivery';source_id:string|null;destination_id:string|null;delivery_plant_id?:string|null;receipt_for_event_id?:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null;shrinkage_kg?:number|null;received_on?:string|null;unloading_updated_at?:string|null};
 export type GrainData={fields:GrainField[];stores:GrainStore[];harvests:Harvest[];balances:{harvest_id:string;store_id:string;tonnes:number}[];events:GrainEvent[]};
 export const emptyGrain:GrainData={fields:[],stores:[],harvests:[],balances:[],events:[]};
 export function isStoreArchived(store:GrainStore,data:GrainData){
@@ -24,7 +24,7 @@ export function parseKilograms(value:string){
  const amount=Number(text.replaceAll('.',''));
  return Number.isSafeInteger(amount)&&amount>=0&&amount<1e14?amount:null;
 }
-export const isTruckEvent=(event:GrainEvent)=>(event.kind==='sale'||event.kind==='direct_sale')&&!event.request?.stock_clear;
+export const isTruckEvent=(event:GrainEvent)=>(event.kind==='delivery'||event.kind==='sale'||event.kind==='direct_sale')&&!event.request?.stock_clear;
 export const loadedKilograms=(events:GrainEvent[])=>events.reduce((sum,event)=>sum+Math.round(Number(event.tonnes)*1000),0);
 export const hectaresLabel=(value?:number|null)=>Number(value)>0?new Intl.NumberFormat('es-AR',{maximumFractionDigits:3}).format(Number(value))+' ha':'Sin superficie';
 export function harvestYield(amount:number,area?:number|null){
@@ -33,7 +33,7 @@ export function harvestYield(amount:number,area?:number|null){
 export const yieldLabel=(amount:number,area?:number|null)=>{const value=harvestYield(amount,area);return value===null?'—':new Intl.NumberFormat('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1}).format(value)+' qq/ha'};
 export const bagNumberLabel=(store:GrainStore)=>store.kind==='bag'&&store.bag_number?'SB-'+String(store.bag_number).padStart(4,'0'):'';
 export const grainLocationKey=(location:string)=>location.trim().replace(/\s+/g,' ').toLocaleLowerCase('es-AR');
-export const storeLabel=(store?:GrainStore)=>store?[store.location,store.name,bagNumberLabel(store)].filter(Boolean).join(' · '):'Venta directa';
+export const storeLabel=(store?:GrainStore)=>store?store.kind==='plant'?store.name:[store.location,store.name,bagNumberLabel(store)].filter(Boolean).join(' · '):'Venta directa';
 export function grainStoreSummary(store:GrainStore,data:GrainData){
  const harvests=new Map(data.harvests.map(row=>[row.id,row])),crops=new Map<string,{name:string;kg:number}>();let totalKg=0;
  for(const balance of data.balances){
@@ -56,7 +56,7 @@ export function storeStockDescription(store:GrainStore|undefined,data:GrainData)
 export const storeOptionLabel=(store:GrainStore,data:GrainData)=>storeLabel(store)+' — '+storeStockDescription(store,data);
 export const harvestLabel=(harvest?:Harvest)=>harvest?harvest.field_name+' · '+harvest.crop+' · '+harvest.campaign+(harvest.season?' · '+(harvest.season==='fina'?'Fina':'Gruesa'):''):'';
 export function grainEventName(event:GrainEvent){
- return event.request?.stock_clear?'Liquidación de stock':({deposit:'Ingreso de cosecha',direct_sale:'Venta directa desde cosecha',sale:'Extracción de mercadería',transfer:'Traslado'})[event.kind];
+ return event.request?.stock_clear?'Liquidación de stock':({deposit:'Ingreso de cosecha',direct_sale:'Venta directa desde cosecha',sale:'Extracción de mercadería',transfer:'Traslado',delivery:'Entrega desde cosecha'})[event.kind];
 }
 export function groupGrainEvents(events:GrainEvent[]){
  const groups=new Map<string,{id:string;events:GrainEvent[]}>();
@@ -100,8 +100,15 @@ export function harvestCropTotals(data:GrainData){
  return totals.map(({key,name,harvestedKg,storedKg})=>({key,name,harvested:harvestedKg/1000,stored:storedKg/1000}));
 }
 export function storageCropTotals(data:GrainData){
- const totals=[{key:'maiz',name:'Maíz',fixedKg:0,bagKg:0},{key:'soja',name:'Soja',fixedKg:0,bagKg:0},{key:'trigo',name:'Trigo',fixedKg:0,bagKg:0}];
+ const totals=[{key:'maiz',name:'Maíz',fixedKg:0,bagKg:0,plantKg:0},{key:'soja',name:'Soja',fixedKg:0,bagKg:0,plantKg:0},{key:'trigo',name:'Trigo',fixedKg:0,bagKg:0,plantKg:0}];
  const harvests=new Map(data.harvests.filter(row=>!row.voided).map(row=>[row.id,row])),stores=new Map(data.stores.map(row=>[row.id,row]));
- for(const balance of data.balances){const harvest=harvests.get(balance.harvest_id),store=stores.get(balance.store_id),item=harvest&&totals.find(item=>item.key===normalizeCrop(harvest.crop));if(!item||!store)continue;const amount=Math.round(Number(balance.tonnes)*1000);if(store.kind==='silo')item.fixedKg+=amount;else item.bagKg+=amount}
- return totals.map(({key,name,fixedKg,bagKg})=>({key,name,stored:(fixedKg+bagKg)/1000,fixed:fixedKg/1000,bags:bagKg/1000}));
+ for(const balance of data.balances){
+  const harvest=harvests.get(balance.harvest_id),store=stores.get(balance.store_id),item=harvest&&totals.find(item=>item.key===normalizeCrop(harvest.crop));
+  if(!item||!store)continue;
+  const amount=Math.round(Number(balance.tonnes)*1000);
+  if(store.kind==='silo')item.fixedKg+=amount;
+  else if(store.kind==='bag')item.bagKg+=amount;
+  else item.plantKg+=amount;
+ }
+ return totals.map(({key,name,fixedKg,bagKg,plantKg})=>({key,name,stored:(fixedKg+bagKg+plantKg)/1000,fixed:fixedKg/1000,bags:bagKg/1000,plants:plantKg/1000}));
 }
