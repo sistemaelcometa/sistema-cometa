@@ -32,6 +32,7 @@ export function harvestYield(amount:number,area?:number|null){
 }
 export const yieldLabel=(amount:number,area?:number|null)=>{const value=harvestYield(amount,area);return value===null?'—':new Intl.NumberFormat('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1}).format(value)+' qq/ha'};
 export const bagNumberLabel=(store:GrainStore)=>store.kind==='bag'&&store.bag_number?'SB-'+String(store.bag_number).padStart(4,'0'):'';
+export const grainLocationKey=(location:string)=>location.trim().replace(/\s+/g,' ').toLocaleLowerCase('es-AR');
 export const storeLabel=(store?:GrainStore)=>store?[store.location,store.name,bagNumberLabel(store)].filter(Boolean).join(' · '):'Venta directa';
 export function grainStoreSummary(store:GrainStore,data:GrainData){
  const harvests=new Map(data.harvests.map(row=>[row.id,row])),crops=new Map<string,{name:string;kg:number}>();let totalKg=0;
