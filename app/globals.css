@@ -2944,6 +2944,8 @@ button:disabled {
 .cometa-movements-table th { color: var(--brand-blue); }
 .cometa-suppliers-table th { color: var(--brand-blue); }
 .cometa-suppliers-table { min-width: 600px; }
+.cometa-link-contact { border: 0; margin: auto; color: inherit; }
+.cometa-link-contact::backdrop { background: rgba(10, 12, 11, 0.42); }
 .cometa-contact-filters { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
 .cometa-contact-filters .field { flex: 1 1 220px; min-width: 0; }
 .cometa-contact-input { position: relative; min-width: 0; }

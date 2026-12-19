@@ -2,6 +2,7 @@
 import * as React from "react";
 import {supabase} from "@/lib/supabase/client";
 import {CometaContactForm} from "./cometa-contact-form";
+import {CometaContactHistory} from "./cometa-contact-history";
 
 import {contactRoleLabels} from "@/lib/cometa-contacts";
 import type {CometaContact} from "@/lib/cometa-contacts";
@@ -25,9 +26,10 @@ export function useCometaContacts(organization?:string){
  return {contacts,error,loading,reload:()=>setVersion(value=>value+1),remember};
 }
 
-export function CometaContacts({organization,canWrite,contacts,loading,error,onChanged}:{organization:string;canWrite:boolean;contacts:CometaContact[];loading:boolean;error:string;onChanged:()=>void}){
+export function CometaContacts({organization,canWrite,contacts,loading,error,movementVersion,onChanged}:{organization:string;canWrite:boolean;contacts:CometaContact[];loading:boolean;error:string;movementVersion:number;onChanged:()=>void}){
  const [search,setSearch]=React.useState(""),[editing,setEditing]=React.useState<CometaContact|null|undefined>(),[busy,setBusy]=React.useState(false),[message,setMessage]=React.useState(""),[archiving,setArchiving]=React.useState<CometaContact|null>(null);
  const [roleFilter,setRoleFilter]=React.useState("");
+ const [history,setHistory]=React.useState<CometaContact|null>(null);
  const working=React.useRef(false);
  function edit(row:CometaContact|null){setEditing(row);setMessage("")}
  async function archive(){
@@ -37,10 +39,11 @@ export function CometaContacts({organization,canWrite,contacts,loading,error,onC
   finally{working.current=false;setBusy(false)}
  }
  const rows=contacts.filter(row=>(!roleFilter||row.party_role===roleFilter||row.party_role==="both")&&[row.name,row.tax_id,row.contact].some(text=>text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
+ if(history)return <CometaContactHistory organization={organization} contact={history} version={movementVersion} onBack={()=>setHistory(null)}/>;
  return <section className="panel"><div className="section-title"><h3>Proveedores y compradores</h3>{canWrite&&<button className="secondary-button" onClick={()=>edit(null)}>Agregar contacto</button>}</div>
   <div className="cometa-contact-filters"><label className="field">Buscar contacto<input type="search" autoComplete="off" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Nombre, CUIT o contacto"/></label><label className="field">Tipo<select aria-label="Filtrar contactos por tipo" value={roleFilter} onChange={event=>setRoleFilter(event.target.value)}><option value="">Todos</option><option value="supplier">Proveedores</option><option value="buyer">Compradores</option></select></label></div>
   {error&&<p className="warning-box" role="alert">{error}</p>}{message&&editing===undefined&&!archiving&&<p className="warning-box" role="alert">{message}</p>}
-  {loading?<p role="status">Cargando contactos...</p>:rows.length===0?<p className="empty-state">No hay contactos para mostrar.</p>:<div className="responsive-table"><table className="cometa-suppliers-table"><thead><tr><th>Nombre / razón social</th><th>Tipo</th><th>CUIT</th><th>Contacto</th>{canWrite&&<th>Acciones</th>}</tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{row.name}</td><td>{contactRoleLabels[row.party_role]}</td><td>{row.tax_id||"-"}</td><td>{row.contact||"-"}</td>{canWrite&&<td><div className="inline-actions"><button className="small-button" onClick={()=>edit(row)}>Editar</button><button className="small-button" onClick={()=>{setArchiving(row);setMessage("")}}>Archivar</button></div></td>}</tr>)}</tbody></table></div>}
+  {loading?<p role="status">Cargando contactos...</p>:rows.length===0?<p className="empty-state">No hay contactos para mostrar.</p>:<div className="responsive-table"><table className="cometa-suppliers-table"><thead><tr><th>Nombre / razón social</th><th>Tipo</th><th>CUIT</th><th>Contacto</th><th>Acciones</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{row.name}</td><td>{contactRoleLabels[row.party_role]}</td><td>{row.tax_id||"-"}</td><td>{row.contact||"-"}</td><td><div className="inline-actions"><button className="small-button" onClick={()=>setHistory(row)}>Ver historial</button>{canWrite&&<><button className="small-button" onClick={()=>edit(row)}>Editar</button><button className="small-button" onClick={()=>{setArchiving(row);setMessage("")}}>Archivar</button></>}</div></td></tr>)}</tbody></table></div>}
   {editing!==undefined&&<CometaContactForm organization={organization} initial={editing} onClose={()=>setEditing(undefined)} onSaved={()=>{setEditing(undefined);onChanged()}}/>}
   {archiving&&<div className="modal-backdrop stacked-modal"><section className="modal" role="dialog" aria-modal="true" aria-label="Archivar contacto"><h3>Archivar contacto</h3><p>{archiving.name}</p><p>Dejará de aparecer en las sugerencias. Los movimientos anteriores conservan sus datos.</p>{message&&<p className="warning-box" role="alert">{message}</p>}<div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={()=>setArchiving(null)}>Cancelar</button><button className="primary-button" disabled={busy} onClick={archive}>{busy?"Archivando...":"Archivar contacto"}</button></div></section></div>}
  </section>;

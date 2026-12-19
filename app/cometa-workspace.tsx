@@ -6,6 +6,7 @@ import {CometaReceiptArchive,CometaAttachReceipt} from "./cometa-receipt-archive
 import {CometaContacts,useCometaContacts} from "./cometa-contacts";
 import {CometaContactForm} from "./cometa-contact-form";
 import {CometaContactInput} from "./cometa-contact-input";
+import {CometaLinkContact} from "./cometa-link-contact";
 import {contactsForMovement,contactNameKey,findContactByName} from "@/lib/cometa-contacts";
 import type {CometaContact} from "@/lib/cometa-contacts";
 import {CometaGrain} from "./cometa-grain";
@@ -19,7 +20,7 @@ import {formatPaymentCurrency} from "@/lib/urban-payment-amounts";
 import type {InvoiceDraft} from "@/lib/cometa-invoice";
 
 type Category={id:string;kind:"income"|"expense";name:string;description:string|null};
-type Movement={id:string;kind:"income"|"expense";movement_date:string;category_id:string;category_name:string;concept:string;counterparty:string|null;document_number:string|null;notes:string|null;amount:number;currency:"ARS"|"USD";receipt_path:string|null;receipt_name:string|null;receipt_month?:string;receipt_number?:number;receipt_archived_at?:string|null};
+type Movement={id:string;kind:"income"|"expense";movement_date:string;category_id:string;category_name:string;concept:string;counterparty:string|null;contact_id:string|null;document_number:string|null;notes:string|null;amount:number;currency:"ARS"|"USD";receipt_path:string|null;receipt_name:string|null;receipt_month?:string;receipt_number?:number;receipt_archived_at?:string|null};
 type Report={categories:Category[];rows:Movement[];total:number;totals:{currency:string;income:number;expense:number}[];expensesByCategory:{currency:string;category_id:string;category_name:string;amount:number}[]};
 const emptyReport:Report={categories:[],rows:[],total:0,totals:[],expensesByCategory:[]};
 const money=(value:number,currency:string)=>formatPaymentCurrency(Number(value||0),currency);
@@ -34,6 +35,7 @@ export function CometaWorkspace(){
  const [from,setFrom]=React.useState(""),[to,setTo]=React.useState(""),[kind,setKind]=React.useState(""),[category,setCategory]=React.useState(""),[currency,setCurrency]=React.useState(""),[search,setSearch]=React.useState(""),[query,setQuery]=React.useState(""),[page,setPage]=React.useState(1),[refresh,setRefresh]=React.useState(0);
  const [formKind,setFormKind]=React.useState<"income"|"expense"|null>(null),[deleting,setDeleting]=React.useState<Movement|null>(null),[deletingBusy,setDeletingBusy]=React.useState(false),[ready,setReady]=React.useState<string|null>(null);
  const [attaching,setAttaching]=React.useState<Movement|null>(null);
+ const [linking,setLinking]=React.useState<Movement|null>(null);
  const [showDates,setShowDates]=React.useState(false);
  const [showFilters,setShowFilters]=React.useState(false);
  const dateFilter=React.useRef<HTMLDivElement>(null);
@@ -84,6 +86,7 @@ export function CometaWorkspace(){
   if(downloadError){setError("No se pudo abrir el comprobante.");return}
   const link=document.createElement("a");link.href=data.signedUrl;link.rel="noopener noreferrer";link.download=filename;link.click();
  }
+ const contactNames=new Map(contactData.contacts.map(contact=>[contact.id,contact.name]));
  const categoryOptions=report.categories.filter(item=>!kind||item.kind===kind);
  const activeFilters=[search.trim(),kind,category,currency,from||to].filter(Boolean).length;
  function clearFilters(){setFrom("");setTo("");setKind("");setCategory("");setCurrency("");setSearch("");setQuery("");setShowDates(false)}
@@ -91,7 +94,7 @@ export function CometaWorkspace(){
   <header className="page-header"><div><h2>El Cometa</h2><p>Actividad agrícola</p></div></header>
   <nav className="segmented-control cometa-section-tabs" aria-label="Secciones de El Cometa">{[{id:"movements",label:"Caja"},{id:"harvest",label:"Cosecha"},{id:"storage",label:"Acopio"},{id:"contacts",label:"Contactos"}].map(item=><button key={item.id} type="button" className={section===item.id?"active":""} aria-pressed={section===item.id} onClick={()=>{setSection(item.id);setShowDates(false);if(item.id==="contacts")contactData.reload()}}>{item.label}</button>)}</nav>
   {(section==="harvest"||section==="storage")&&organization&&<CometaGrain key={organization+section} organization={organization} canWrite={canWrite} view={section} contacts={contactData.contacts} contactError={contactData.error}/>}
-  {section==="contacts"&&organization&&<CometaContacts key={organization} organization={organization} canWrite={canWrite} {...contactData} onChanged={contactData.reload}/>}
+  {section==="contacts"&&organization&&<CometaContacts key={organization} organization={organization} canWrite={canWrite} {...contactData} movementVersion={refresh} onChanged={contactData.reload}/>}
   {section==="movements"&&<>
   <div className="cometa-cash-toolbar"><div className="inline-actions"><button className="secondary-button" type="button" aria-expanded={showFilters} aria-controls="cometa-cash-filters" onClick={()=>{setShowFilters(value=>!value);setShowDates(false)}}>{showFilters?"Ocultar filtros":"Buscar y filtrar"}{activeFilters>0&&<span className="cometa-filter-count" aria-label={activeFilters+" filtros activos"}>{activeFilters}</span>}</button>{activeFilters>0&&<button className="small-button" type="button" onClick={clearFilters}>Limpiar filtros</button>}</div><div className="inline-actions cometa-cash-actions"><button className="secondary-button danger-outline-button" disabled={!canWrite||!ready} onClick={()=>setFormKind("expense")}>Registrar egreso</button><button className="secondary-button success-outline-button" disabled={!canWrite||!ready} onClick={()=>setFormKind("income")}>Registrar ingreso</button>{canWrite&&organization&&<CometaReceiptArchive organization={organization} onChanged={()=>setRefresh(value=>value+1)}/>}</div></div>
   {showFilters&&<section id="cometa-cash-filters" className="panel cometa-filters" aria-label="Filtros de movimientos">
@@ -110,11 +113,14 @@ export function CometaWorkspace(){
    const totals=report.totals.find(item=>item.currency===code),income=Number(totals?.income||0),expense=Number(totals?.expense||0),groups=report.expensesByCategory.filter(item=>item.currency===code);
    return <section className="panel cometa-currency-panel" key={code}><h3>{code==="ARS"?"Pesos argentinos":"Dólares"}</h3><div className="cometa-totals"><div><span>Ingresos</span><strong className="cometa-income">{money(income,code)}</strong></div><div><span>Egresos</span><strong className="cometa-expense">{money(expense,code)}</strong></div><div><span>Saldo</span><strong>{money(income-expense,code)}</strong></div></div><h4>Gastos acumulados por categoría</h4>{groups.length===0?<p className="empty-state">Todavía no hay egresos para estos filtros.</p>:<div className="cometa-category-chart">{groups.map((group,index)=><div className="cometa-category-row" key={group.category_id}><div><span>{group.category_name}</span><strong>{money(group.amount,code)}</strong></div><div className="cometa-category-track"><span style={{width:(expense?Number(group.amount)/expense*100:0)+"%",background:palette[index%palette.length]}}/></div></div>)}</div>}</section>;
   })}</div>
-  <section className="panel"><div className="section-title"><h3>Ingresos y egresos</h3><span>{report.total} movimientos</span></div>{report.rows.length===0?<p className="empty-state">{loading?"Cargando movimientos...":"No hay movimientos para estos filtros."}</p>:<div className="responsive-table"><table className="cometa-movements-table"><thead><tr>{["Fecha","Tipo","Categoría","Concepto","Contraparte","Factura","Moneda","Importe","Comprobante","Acciones"].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{report.rows.map(row=><tr key={row.id}><td>{dateLabel(row.movement_date)}</td><td><span className={"status-pill "+(row.kind==="income"?"success":"danger")}>{row.kind==="income"?"Ingreso":"Egreso"}</span></td><td>{row.category_name}</td><td>{row.concept}{row.notes&&<small className="payment-allocation-detail">{row.notes}</small>}</td><td>{row.counterparty||"-"}</td><td>{row.document_number||"-"}</td><td>{row.currency}</td><td className={row.kind==="income"?"cometa-income":"cometa-expense"}><strong>{money(row.amount,row.currency)}</strong></td><td><strong>{receiptNumber(row)}</strong><small className="payment-allocation-detail">{row.receipt_archived_at?"Archivado localmente":row.receipt_path?"Online":"Sin adjuntar"}</small><div className="inline-actions compact-actions">{row.receipt_path&&!row.receipt_archived_at&&<button className="circle-icon-button" onClick={()=>download(row)} aria-label={"Descargar comprobante "+receiptNumber(row)}><Download size={16}/></button>}{canWrite&&(!row.receipt_path||row.receipt_archived_at)&&<button className="circle-icon-button" onClick={()=>setAttaching(row)} aria-label={"Adjuntar comprobante a "+row.concept}><FileUp size={16}/></button>}</div></td><td>{canWrite&&<button className="circle-icon-button danger-icon-button" onClick={()=>setDeleting(row)} aria-label={"Anular "+row.concept}><Trash2 size={16}/></button>}</td></tr>)}</tbody></table></div>}
+  <section className="panel"><div className="section-title"><h3>Ingresos y egresos</h3><span>{report.total} movimientos</span></div>{report.rows.length===0?<p className="empty-state">{loading?"Cargando movimientos...":"No hay movimientos para estos filtros."}</p>:<div className="responsive-table"><table className="cometa-movements-table"><thead><tr>{["Fecha","Tipo","Categoría","Concepto","Contraparte","Factura","Moneda","Importe","Comprobante","Acciones"].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{report.rows.map(row=><tr key={row.id}><td>{dateLabel(row.movement_date)}</td><td><span className={"status-pill "+(row.kind==="income"?"success":"danger")}>{row.kind==="income"?"Ingreso":"Egreso"}</span></td><td>{row.category_name}</td><td>{row.concept}{row.notes&&<small className="payment-allocation-detail">{row.notes}</small>}</td><td>{contactNames.get(row.contact_id||"")||row.counterparty||"—"}
+   {canWrite&&!row.contact_id&&contactData.contacts.length>0&&<div><button className="small-button" type="button" onClick={()=>setLinking(row)}>Vincular contacto</button></div>}
+  </td><td>{row.document_number||"-"}</td><td>{row.currency}</td><td className={row.kind==="income"?"cometa-income":"cometa-expense"}><strong>{money(row.amount,row.currency)}</strong></td><td><strong>{receiptNumber(row)}</strong><small className="payment-allocation-detail">{row.receipt_archived_at?"Archivado localmente":row.receipt_path?"Online":"Sin adjuntar"}</small><div className="inline-actions compact-actions">{row.receipt_path&&!row.receipt_archived_at&&<button className="circle-icon-button" onClick={()=>download(row)} aria-label={"Descargar comprobante "+receiptNumber(row)}><Download size={16}/></button>}{canWrite&&(!row.receipt_path||row.receipt_archived_at)&&<button className="circle-icon-button" onClick={()=>setAttaching(row)} aria-label={"Adjuntar comprobante a "+row.concept}><FileUp size={16}/></button>}</div></td><td>{canWrite&&<button className="circle-icon-button danger-icon-button" onClick={()=>setDeleting(row)} aria-label={"Anular "+row.concept}><Trash2 size={16}/></button>}</td></tr>)}</tbody></table></div>}
    {pages>1&&<div className="table-pagination"><span>Página {page} de {pages}</span><div className="inline-actions"><button className="secondary-button compact-action" disabled={page<=1||loading} onClick={()=>setPage(value=>value-1)}>Anterior</button><button className="secondary-button compact-action" disabled={page>=pages||loading} onClick={()=>setPage(value=>value+1)}>Siguiente</button></div></div>}
   </section>
   </>}
   {formKind&&organization&&<CometaMovementModal kind={formKind} organization={organization} categories={report.categories.filter(item=>item.kind===formKind)} contacts={contactData.contacts} contactLoading={contactData.loading} contactError={contactData.error} onContactSaved={contactData.remember} onClose={()=>setFormKind(null)} onSaved={()=>{setFormKind(null);setRefresh(value=>value+1)}}/>}
+  {linking&&organization&&<CometaLinkContact organization={organization} movement={linking} contacts={contactData.contacts} onClose={()=>setLinking(null)} onSaved={()=>{setLinking(null);setRefresh(value=>value+1)}}/>}
   {attaching&&organization&&<CometaAttachReceipt organization={organization} movementId={attaching.id} onClose={()=>setAttaching(null)} onSaved={()=>{setAttaching(null);setRefresh(value=>value+1)}}/>}
   {deleting&&<div className="modal-backdrop stacked-modal"><section className="modal" role="dialog" aria-modal="true" aria-label="Anular movimiento"><h3>Anular movimiento</h3><p>{deleting.concept} · {money(deleting.amount,deleting.currency)}</p><p>Se quitará del saldo y del gráfico. El comprobante y la auditoría quedan conservados.</p><div className="modal-actions"><button className="secondary-button" disabled={deletingBusy} onClick={()=>setDeleting(null)}>Cancelar</button><button className="primary-button danger-confirm-button" disabled={deletingBusy} onClick={remove}>{deletingBusy?"Anulando...":"Anular movimiento"}</button></div></section></div>}
  </div>;
@@ -127,7 +133,8 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
  const [contactDraft,setContactDraft]=React.useState<string|null>(null),[dismissedContact,setDismissedContact]=React.useState("");
  const [addedContacts,setAddedContacts]=React.useState<CometaContact[]>([]);
  const allContacts=[...contacts.filter(row=>!addedContacts.some(added=>added.id===row.id)),...addedContacts];
- const newParty=!!party.trim()&&!findContactByName(allContacts,party);
+ const selectedContact=findContactByName(allContacts,party);
+ const newParty=!!party.trim()&&!selectedContact;
  const showContactRegistration=()=>{
   if(working.current||contactLoading||contactError||!newParty||dismissedContact===contactNameKey(party))return false;
   setContactDraft(party.trim());return true;
@@ -165,7 +172,7 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
   if(!concept.trim()||!category||!date||!["ARS","USD"].includes(currency)){setError("Completá fecha, categoría, moneda, importe y concepto.");return}
   if(draft&&!reviewed){setError("Revisá los datos de la factura y marcá la confirmación.");return}
   if(showContactRegistration())return;
-  const values={date,kind,category,currency,amount:parsed,concept:concept.trim(),party:party.trim(),number:number.trim(),notes:notes.trim(),file:file?[file.name,file.size,file.lastModified]:null};
+  const values={date,kind,category,currency,amount:parsed,concept:concept.trim(),party:party.trim(),contactId:selectedContact?.id??null,number:number.trim(),notes:notes.trim(),file:file?[file.name,file.size,file.lastModified]:null};
   const signature=JSON.stringify(values);if(attempt.current?.signature!==signature)attempt.current={signature,id:crypto.randomUUID()};
   const operation=attempt.current.id;working.current=true;setBusy(true);setError("");
   try{
@@ -176,7 +183,7 @@ export function CometaMovementModal({kind,organization,categories,contacts=[],co
     const {error:uploadError}=await supabase.storage.from("receipts").upload(receiptPath,file,{upsert:false,contentType:file.type});
     if(uploadError&&String((uploadError as {statusCode?:string}).statusCode)!=="409")throw uploadError;
    }
-   const {error:saveError}=await supabase.rpc("register_cometa_movement",{target_organization_id:organization,movement_kind:kind,entry_date:date,entry_category_id:category,entry_amount:parsed,entry_currency:currency,entry_concept:concept.trim(),entry_counterparty:party.trim()||null,entry_document_number:number.trim()||null,entry_notes:notes.trim()||null,receipt_path:receiptPath,receipt_name:file?.name||null,operation_id:operation});
+   const {error:saveError}=await supabase.rpc("register_cometa_movement_with_contact",{target_organization_id:organization,movement_kind:kind,entry_date:date,entry_category_id:category,entry_amount:parsed,entry_currency:currency,entry_concept:concept.trim(),entry_counterparty:values.party||null,entry_contact_id:values.contactId,entry_document_number:number.trim()||null,entry_notes:notes.trim()||null,receipt_path:receiptPath,receipt_name:file?.name||null,operation_id:operation});
    if(saveError)throw saveError;
    attempt.current=null;onSaved();
   }catch(err){setError(err instanceof Error?err.message:(err as {message?:string})?.message||"No se pudo guardar. Podés reintentar sin duplicar el movimiento.")}
