@@ -40,7 +40,9 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
   if(key&&!locations.has(key))locations.set(key,location.trim());
  }
  const options=Array.from(locations).sort(([,a],[,b])=>a.localeCompare(b,'es'));
- const plants=active.filter(store=>store.kind==='plant').sort((a,b)=>a.name.localeCompare(b.name,'es'));
+ const plants=active.filter(store=>store.kind==='plant').sort((a,b)=>a.name.localeCompare(b.name,'es'))
+  .map(plant=>({plant,...grainStoreSummary(plant,data)}));
+ const plantTonnes=plants.reduce((sum,plant)=>sum+plant.total,0);
  const pending=new Map<string,number>();
  const pendingDeliveries=data.events.filter(event=>event.kind==='delivery'&&!event.voided_at&&event.shrinkage_kg==null);
  for(const {events:[event]} of groupGrainEvents(pendingDeliveries)){
@@ -70,9 +72,9 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
   </StorageGroup>;
  })}
  <StorageGroup title="Plantas de acopio" expanded={!collapsedGroups.includes('plant')} onToggle={()=>onToggleGroup('plant')}
-  actions={canWrite&&<button className="secondary-button" onClick={onAddPlant}>Agregar planta</button>}>
-  {!plants.length?<p className="empty-state">Todavía no hay plantas de acopio registradas.</p>:<div className="cometa-store-grid">{plants.map(plant=>{
-   const {total,crops}=grainStoreSummary(plant,data),trucks=pending.get(plant.id)||0;
+  actions={canWrite&&<button className="secondary-button" onClick={onAddPlant}>Agregar planta</button>} summary={<strong>{tonnes(plantTonnes)} almacenadas</strong>}>
+  {!plants.length?<p className="empty-state">Todavía no hay plantas de acopio registradas.</p>:<div className="cometa-store-grid">{plants.map(({plant,total,crops})=>{
+   const trucks=pending.get(plant.id)||0;
    return <article key={plant.id} className="panel cometa-store-card" aria-label={plant.name}>
     <div className="section-title"><div><h4>{plant.name}</h4>{plant.location!==plant.name&&<small>{plant.location}</small>}</div>{canWrite&&<button className="small-button" onClick={()=>onEdit(plant)}>Editar</button>}</div>
     <div className="cometa-store-summary">
