@@ -5,6 +5,7 @@ import {CometaClearStock} from "./cometa-clear-stock";
 import {CometaDeleteBag} from "./cometa-delete-bag";
 import {CometaStorage} from "./cometa-storage";
 import {CometaGrainHistory} from "./cometa-grain-history";
+import {CometaHarvestHistory} from "./cometa-harvest-history";
 import {CometaGrainUnloading} from "./cometa-grain-unloading";
 import {CometaFieldManager} from "./cometa-field-manager";
 import {CometaContactInput} from "./cometa-contact-input";
@@ -16,7 +17,6 @@ import type {GrainData,GrainStore,GrainField,GrainEvent,Harvest} from "@/lib/com
 import {contactsForMovement} from "@/lib/cometa-contacts";
 import type {CometaContact} from "@/lib/cometa-contacts";
 
-const dateLabel=(value:string)=>value.split('-').reverse().join('/');
 const message=(error:unknown)=>(error as {message?:string})?.message||'No se pudo guardar. Podés reintentar.';
 type Split={key:string;kind:GrainStore['kind']|'direct_sale';store_id:string;tonnes:string;recipient:string;reference:string};
 const split=(previous?:Split):Split=>({key:crypto.randomUUID(),kind:previous?.kind||'silo',store_id:previous?.store_id||'',tonnes:'',recipient:previous?.recipient||'',reference:''});
@@ -48,6 +48,7 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  const [showFields,setShowFields]=React.useState(false);
  const [campaignFilter,setCampaignFilter]=React.useState<string|null>(null);
  const [harvestStart,setHarvestStart]=React.useState<Harvest|null>(null);
+ const [lotHistory,setLotHistory]=React.useState<Harvest|null>(null);
  const [unloading,setUnloading]=React.useState<GrainEvent[]|null>(null);
  const fields=data.fields.filter(row=>!row.deleted_at);
  const working=React.useRef(false);
@@ -95,11 +96,11 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
   {loading&&<p role="status">Cargando cosechas y existencias...</p>}
   {!loading&&!error&&view==='harvest'&&<>
    {!fields.length&&<p className="empty-state">Agregá un lote desde el botón Lotes para comenzar.</p>}
-   <HarvestLotSummary harvests={visibleHarvests} fields={fields} canWrite={canWrite} onAdd={openHarvest}/>
-   <section className="panel"><h4>Historial de cosechas</h4>{!visibleHarvests.length?<p className="empty-state">{selectedCampaign?'No hay cosechas registradas para esta campaña.':'Todavía no hay cosechas registradas.'}</p>:<div className="responsive-table"><table className="cometa-grain-table"><thead><tr>{['Fecha','Lote','Campaña','Tipo','Cultivo','Superficie','Cosechado','Rendimiento','Estado','Acciones'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{visibleHarvests.map(row=><tr key={row.id}><td>{dateLabel(row.harvest_date)}</td><td>{row.field_name}</td><td>{row.campaign}</td><td>{row.season==='fina'?'Fina':row.season==='gruesa'?'Gruesa':'Sin especificar'}</td><td>{row.crop}</td><td>{hectaresLabel(row.field_hectares)}</td><td>{tonnes(row.tonnes)}</td><td>{yieldLabel(row.tonnes,row.field_hectares)}</td><td>{row.voided?'Anulada':'Registrada'}</td><td>{canWrite&&!row.voided&&<button className="small-button" onClick={()=>{setError('');setVoiding(row.id)}}>Anular cosecha</button>}</td></tr>)}</tbody></table></div>}</section>
+   <HarvestLotSummary harvests={visibleHarvests} fields={fields} campaign={selectedCampaign} canWrite={canWrite} onAdd={openHarvest} onHistory={setLotHistory}/>
   </>}
   {!loading&&!error&&view==='storage'&&<CometaStorage data={data} canWrite={canWrite} bagLocation={bagLocationFilter} onBagLocationChange={setBagLocationFilter} onEdit={store=>open('store',store)} onRemove={setRemovingBag} onAddPlant={()=>open('store',null,'plant')} onSellFromPlant={setExtracting} collapsedGroups={collapsedGroups} onToggleGroup={toggleStorageGroup}/>}
   {!loading&&!error&&view==='storage'&&<CometaGrainHistory data={data} canWrite={canWrite} filter={filter} onFilter={setFilter} onVoid={id=>{setError('');setVoiding(id)}} onUnload={setUnloading}/>}
+  {lotHistory&&<CometaHarvestHistory data={data} lot={lotHistory} onClose={()=>setLotHistory(null)}/>}
   {unloading&&<CometaGrainUnloading organization={organization} events={unloading} plantName={data.stores.find(store=>store.id===unloading[0].delivery_plant_id)?.name} onClose={()=>setUnloading(null)} onSaved={weights=>{const ids=new Set(unloading.map(row=>row.id));setData(current=>({...current,events:current.events.map(row=>ids.has(row.id)?{...row,...weights}:row)}));setUnloading(null);setVersion(value=>value+1)}}/>}
   {extracting&&<CometaExtraction initialKind={typeof extracting==='string'?extracting:'sale'} sourcePlant={typeof extracting==='string'?undefined:extracting} organization={organization} data={data} contacts={contacts} contactError={contactError} onClose={()=>setExtracting(null)} onSaved={()=>{setExtracting(null);setVersion(value=>value+1)}}/>}
   {clearing&&<CometaClearStock organization={organization} data={data} onClose={()=>{setClearing(false);setVersion(value=>value+1)}} onSaved={()=>{setClearing(false);setVersion(value=>value+1)}} onReload={()=>setVersion(value=>value+1)}/>}
@@ -110,18 +111,31 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
  </div>;
 }
 
-function HarvestLotSummary({harvests,fields,canWrite,onAdd}:{harvests:Harvest[];fields:GrainField[];canWrite:boolean;onAdd:(harvest:Harvest)=>void}){
+function HarvestLotSummary({harvests,fields,campaign,canWrite,onAdd,onHistory}:{
+ harvests:Harvest[];fields:GrainField[];campaign:string;canWrite:boolean;
+ onAdd:(harvest:Harvest)=>void;onHistory:(harvest:Harvest)=>void;
+}){
  const lots=harvestLotTotals(harvests);
- if(!lots.length)return null;
+ const fieldsById=new Map(fields.map(field=>[field.id,field]));
  return <section className="panel">
   <h4>Cosechado por lote</h4>
-  <div className="responsive-table"><table className="cometa-grain-table" aria-label="Cosechado por lote">
-   <thead><tr><th>Lote</th><th>Campaña</th><th>Cultivo</th><th>Total cosechado</th>{canWrite&&<th>Acciones</th>}</tr></thead>
-   <tbody>{lots.map(({key,latest,kilograms})=><tr key={key}>
-    <td>{latest.field_name}</td><td>{latest.campaign}</td><td>{latest.crop}</td><td>{tonnes(kilograms/1000)}</td>
-    {canWrite&&<td>{fields.some(field=>field.id===latest.field_id)&&<button className="small-button" type="button" onClick={()=>onAdd(latest)}>Agregar carga</button>}</td>}
-   </tr>)}</tbody>
-  </table></div>
+  {!lots.length?<p className="empty-state">{campaign?'No hay cosechas registradas para esta campaña.':'Todavía no hay cosechas registradas.'}</p>:
+   <div className="responsive-table"><table className="cometa-grain-table" aria-label="Cosechado por lote">
+    <thead><tr><th>Lote</th><th>Campaña</th><th>Cultivo</th><th>Superficie</th><th>Total cosechado</th><th>Rendimiento</th><th>Acciones</th></tr></thead>
+    <tbody>{lots.map(({key,latest,kilograms})=>{
+     const field=fieldsById.get(latest.field_id);
+     const area=latest.field_hectares??field?.hectares;
+     const total=kilograms/1000;
+     return <tr key={key}>
+      <td>{latest.field_name}</td><td>{latest.campaign}</td><td>{latest.crop}</td>
+      <td>{hectaresLabel(area)}</td><td>{tonnes(total)}</td><td>{yieldLabel(total,area)}</td>
+      <td><div className="inline-actions">
+       {canWrite&&field&&<button className="small-button" type="button" onClick={()=>onAdd(latest)}>Agregar carga</button>}
+       <button className="small-button" type="button" onClick={()=>onHistory(latest)}>Historial</button>
+      </div></td>
+     </tr>;
+    })}</tbody>
+   </table></div>}
  </section>;
 }
 
