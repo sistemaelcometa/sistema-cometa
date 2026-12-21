@@ -3073,6 +3073,8 @@ button:disabled {
 .cometa-harvest-lot-actions { text-align: center; }
 .cometa-harvest-lot-actions .inline-actions { justify-content: center; flex-wrap: nowrap; }
 .cometa-grain-weight { white-space: nowrap; }
+.cometa-grain-pending > td { background: #fff5f5; }
+.cometa-grain-pending > :is(.cometa-grain-operation,.cometa-grain-loaded) { color: #9d2e2e; font-weight: 800; }
 .cometa-invoice-upload { display: grid; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px dashed #b4cbd9; border-radius: 8px; background: #f8fbfd; overflow-wrap: anywhere; }
 .cometa-invoice-upload button { display: inline-flex; align-items: center; gap: 6px; }
 .cometa-form-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; }
