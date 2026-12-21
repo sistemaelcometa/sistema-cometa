@@ -117,14 +117,17 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   }
   await assert.rejects(send(sources,randomUUID(),foreign),/planta de destino activa/);
   await assert.rejects(send(sources,randomUUID(),plant,''),/Identifica el camion/);
+  const optionalReference=await read('095_cometa_optional_plant_delivery_reference.sql');
+  await db.exec(optionalReference);
+  await assert.rejects(send(sources,randomUUID(),plant,'a'.repeat(201)),/200 caracteres/);
   await assert.rejects(send([...sources,{source_id:silo,harvest_id:differentCrop,tonnes:1}]),/un solo cultivo/);
   await assert.rejects(send([sources[0],{...sources[1],tonnes:20.001}]),/saldo disponible/);
   const pendingId=randomUUID();
-  await send([sources[0]],pendingId);
+  await send([sources[0]],pendingId,plant,null);
   await cancel(pendingId);
-  await send(sources,operation);
-  await send(sources,operation);
-  await assert.rejects(send([sources[0]],operation),/existe con otros datos/);
+  await send(sources,operation,plant,'');
+  await send(sources,operation,plant,'');
+  await assert.rejects(send([sources[0]],operation,plant,''),/existe con otros datos/);
   const dispatched=await report();
   assert.equal(await stock(plant),0);
   assert.equal(await stock(bag),0);
@@ -132,13 +135,15 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   assert.equal(dispatched.stores.find(store=>store.id===bag).archived,true);
   assert.equal(dispatched.harvests.find(h=>h.id===h1).tonnes,10);
   const [secondPart,firstPart]=dispatched.events.filter(event=>event.operation_id===operation);
+  assert.equal(firstPart.reference,'');
+  assert.equal(secondPart.reference,'');
   await assert.rejects(receive(secondPart.id,29001,1000,null,date),/fecha de recepcion/);
   const weighed=await receive(secondPart.id,29001,null,null,receiptDate);
   assert.equal(weighed.event_id,firstPart.id);
   assert.equal(await stock(plant),0);
   const net=await receive(firstPart.id,29001,1000,weighed.updated_at,receiptDate);
   assert.deepEqual(await receive(secondPart.id,29001,1000,weighed.updated_at,receiptDate),net);
-  await send(sources,operation);
+  await send(sources,operation,plant,'');
   let state=await report();
   assert.deepEqual(state.balances.filter(row=>row.store_id===plant).map(row=>row.tonnes).sort((a,b)=>a-b),[9.334,18.667]);
   assert.equal(state.events.filter(event=>event.operation_id===operation&&event.receipt_for_event_id).length,2);
@@ -155,6 +160,7 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   await receive(firstPart.id,29001,null,noDiscount.updated_at,receiptDate);
   assert.equal(await stock(plant),0);
   await db.exec(migration);
+  await db.exec(optionalReference);
   await cancel(operation);
   assert.equal(await stock(plant),0);
   state=await report();
