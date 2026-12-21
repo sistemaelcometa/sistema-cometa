@@ -122,7 +122,7 @@ function HarvestLotSummary({harvests,fields,campaign,canWrite,onAdd,onHistory}:{
   <h4>Cosechado por lote</h4>
   {!lots.length?<p className="empty-state">{campaign?'No hay cosechas registradas para esta campaña.':'Todavía no hay cosechas registradas.'}</p>:
    <div className="responsive-table"><table className="cometa-grain-table" aria-label="Cosechado por lote">
-    <thead><tr><th>Lote</th><th>Campaña</th><th>Cultivo</th><th>Superficie</th><th>Total cosechado</th><th>Rendimiento</th><th>Acciones</th></tr></thead>
+    <thead><tr><th>Lote</th><th>Campaña</th><th>Cultivo</th><th>Superficie</th><th>Total cosechado</th><th>Rendimiento</th><th className="cometa-harvest-lot-actions">Acciones</th></tr></thead>
     <tbody>{lots.map(({key,latest,kilograms})=>{
      const field=fieldsById.get(latest.field_id);
      const area=latest.field_hectares??field?.hectares;
@@ -130,7 +130,7 @@ function HarvestLotSummary({harvests,fields,campaign,canWrite,onAdd,onHistory}:{
      return <tr key={key}>
       <td>{latest.field_name}</td><td>{latest.campaign}</td><td>{latest.crop}</td>
       <td>{hectaresLabel(area)}</td><td>{tonnes(total)}</td><td>{yieldLabel(total,area)}</td>
-      <td><div className="inline-actions">
+      <td className="cometa-harvest-lot-actions"><div className="inline-actions">
        {canWrite&&field&&<button className="small-button" type="button" onClick={()=>onAdd(latest)}>Agregar carga</button>}
        <button className="small-button" type="button" onClick={()=>onHistory(latest)}>Historial</button>
       </div></td>

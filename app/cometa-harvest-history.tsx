@@ -97,7 +97,7 @@ export function CometaHarvestHistory({data,lot,organization,canWrite,onClose,onC
        {received&&<small className="cometa-history-part">{kilograms(net)} acreditados{row.received_on?' · '+dateLabel(row.received_on):''}</small>}
       </td>
       <td>{row.reference||'—'}</td>
-      {canWrite&&<td><button className="circle-icon-button danger-icon-button" type="button" disabled={saving}
+      {canWrite&&<td><button className="circle-icon-button danger-outline-button" type="button" disabled={saving}
        onClick={()=>{setSelected(row);setError('')}} aria-label={'Anular '+(row.reference||operation)}>×</button></td>}
      </tr>;
     })}</tbody>

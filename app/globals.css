@@ -3061,6 +3061,8 @@ button:disabled {
 .cometa-split .form-grid { align-items: start; }
 .cometa-storage-picker > button { justify-self: start; }
 .cometa-grain-table th { color: var(--brand-blue); }
+.cometa-harvest-lot-actions { text-align: center; }
+.cometa-harvest-lot-actions .inline-actions { justify-content: center; flex-wrap: nowrap; }
 .cometa-grain-weight { white-space: nowrap; }
 .cometa-invoice-upload { display: grid; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px dashed #b4cbd9; border-radius: 8px; background: #f8fbfd; overflow-wrap: anywhere; }
 .cometa-invoice-upload button { display: inline-flex; align-items: center; gap: 6px; }
@@ -3624,6 +3626,7 @@ button:disabled {
 }
 
 .danger-outline-button:hover,
+.circle-icon-button.danger-outline-button:hover:not(:disabled),
 .pde-layout .danger-outline-button:hover {
   border-color: #b94a4a;
   background: #fff5f5;
