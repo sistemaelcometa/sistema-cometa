@@ -229,5 +229,22 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   assert.equal(state.harvests.find(row=>row.id===first).voided,true);
   assert.equal((await q("select count(*)::int as n from audit_logs where action='cometa_harvest_destination_voided' and operation_id=$1",[first]))[0].n,3);
   assert.deepEqual(await q('select id from cometa_movements'),[]);
+
+  const requirePlate=await read('096_cometa_require_direct_sale_plate.sql');
+  await db.exec(requirePlate);
+  await db.exec(requirePlate);
+  const trucks=[{kind:'direct_sale',tonnes:30,reference:'AA 123 BB'},{kind:'direct_sale',tonnes:30,reference:'AB 456 CD'}];
+  for(const reference of [undefined,'',' \t \n ']){
+   const rejected=randomUUID();
+   await assert.rejects(save([trucks[0],{...trucks[1],reference}],laterDate,'Maíz',rejected),/patente/);
+   assert.deepEqual(await q('select id from cometa_harvests where id=$1',[rejected]),[]);
+  }
+  const withPlates=await save(trucks,laterDate);
+  await save(trucks,laterDate,'Maíz',withPlates);
+  state=await report();
+  assert.deepEqual(state.events.filter(event=>event.harvest_id===withPlates).map(event=>event.reference).sort(),['AA 123 BB','AB 456 CD']);
+  assert.equal(await save(laterRows,laterDate,'MAIZ',later),later);
+  await cancelLine(state.events.find(event=>event.harvest_id===later).id);
+  assert.ok((await report()).harvests.find(harvest=>harvest.id===later).voided);
  });
 });

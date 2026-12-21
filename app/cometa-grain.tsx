@@ -22,6 +22,7 @@ type Load={key:string;tonnes:string;reference:string};
 type Split={key:string;kind:GrainStore['kind']|'direct_sale';store_id:string;recipient:string;loads:Load[]};
 const newLoad=():Load=>({key:crypto.randomUUID(),tonnes:'',reference:''});
 const split=(previous?:Split):Split=>({key:crypto.randomUUID(),kind:previous?.kind||'silo',store_id:previous?.store_id||'',recipient:previous?.recipient||'',loads:[newLoad()]});
+const usesTrucks=(kind:Split['kind'])=>kind==='direct_sale'||kind==='plant';
 const harvestAllocationLimit=100;
 const harvestCrops=['Maíz','Soja','Trigo'];
 
@@ -173,7 +174,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
  const stores=availableGrainStores(data);
  const buyers=contactsForMovement(contacts,'income');
  const allocations=splits.flatMap(row=>{
-  const loads=row.kind==='direct_sale'?row.loads:row.loads.slice(0,1);
+  const loads=usesTrucks(row.kind)?row.loads:row.loads.slice(0,1);
   return loads.map(load=>({
    kind:row.kind==='plant'?'delivery':row.kind==='direct_sale'?'direct_sale':'deposit',
    store_id:row.kind==='direct_sale'?null:row.store_id,
@@ -230,6 +231,9 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    if(splits.some(row=>row.kind!=='direct_sale'&&!stores.some(store=>store.id===row.store_id&&store.kind===row.kind))){
     setError('Elegí un almacenamiento disponible para cada destino.');return;
    }
+   if(allocations.some(row=>row.kind==='direct_sale'&&!row.reference)){
+    setError('Ingresá la patente de cada camión de venta directa.');return;
+   }
    if(allocations.some(row=>row.kind==='delivery'&&!row.reference)){
     setError('Identificá cada camión con su patente, remito o referencia.');return;
    }
@@ -284,14 +288,14 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    <button className="secondary-button" type="button" disabled={atAllocationLimit} onClick={()=>setSplits(rows=>[...rows,split(rows.at(-1))])}>Agregar destino</button>
   </div>
   {splits.map((row,index)=>{
-   const direct=row.kind==='direct_sale',first=row.loads[0];
+   const byTruck=usesTrucks(row.kind),plantDelivery=row.kind==='plant',first=row.loads[0];
    return <div className="cometa-split" key={row.key}>
    <strong>Destino {index+1}</strong>
    <div className="form-grid">
     <label>Tipo de destino<select aria-label={'Tipo de destino '+(index+1)} value={row.kind} onChange={event=>updateSplit(row.key,{kind:event.target.value as Split['kind'],store_id:'',recipient:''})}>
      <option value="silo">Silo fijo</option><option value="bag">Silo bolsa</option><option value="plant">Entrega desde cosecha</option><option value="direct_sale">Venta directa desde cosecha</option>
     </select></label>
-    {row.kind==='plant'?<label>Planta de destino<select required value={row.store_id} onChange={event=>updateSplit(row.key,{store_id:event.target.value})}>
+    {plantDelivery?<label>Planta de destino<select aria-label={'Planta de destino '+(index+1)} required value={row.store_id} onChange={event=>updateSplit(row.key,{store_id:event.target.value})}>
      <option value="">Elegir planta</option>{stores.filter(store=>store.kind==='plant').map(store=><option key={store.id} value={store.id}>{store.location===store.name?store.name:store.name+' · '+store.location}</option>)}
     </select>{!stores.some(store=>store.kind==='plant')&&<small>Podés agregar plantas en Acopio.</small>}</label>:row.kind!=='direct_sale'?<div className="cometa-storage-picker">
      <label>Almacenamiento<select aria-label={'Almacenamiento '+(index+1)} required value={row.store_id} onChange={event=>updateSplit(row.key,{store_id:event.target.value})}>
@@ -299,12 +303,12 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
      </select>{row.store_id&&<small className="cometa-store-option-detail">{storeStockDescription(data.stores.find(store=>store.id===row.store_id),data)}</small>}</label>
      {row.kind==='bag'&&<button className="small-button" type="button" onClick={()=>setCreatingBag(row.key)}>+ Crear silo bolsa</button>}
     </div>:<CometaContactInput id={'harvest-buyer-'+row.key} label="Comprador / destino" value={row.recipient} contacts={buyers} onChange={value=>updateSplit(row.key,{recipient:value})}/>}
-    {!direct&&<>
+    {!byTruck&&<>
      <label>Toneladas del destino<input autoComplete="off" inputMode="decimal" required value={first.tonnes} onChange={event=>updateLoad(row,first.key,{tonnes:event.target.value})}/></label>
-     <label>Camión / remito / referencia<input autoComplete="off" required={row.kind==='plant'} maxLength={200} value={first.reference} onChange={event=>updateLoad(row,first.key,{reference:event.target.value})}/></label>
+     <label>Camión / remito / referencia<input autoComplete="off" maxLength={200} value={first.reference} onChange={event=>updateLoad(row,first.key,{reference:event.target.value})}/></label>
     </>}
    </div>
-   {direct&&<div className="cometa-harvest-trucks">
+   {byTruck&&<div className="cometa-harvest-trucks">
     {row.loads.map((load,truckIndex)=><div key={load.key} className="cometa-harvest-truck" role="group" aria-label={'Camión '+(truckIndex+1)}>
      <div className="cometa-harvest-truck-title">
       <strong>Camión {truckIndex+1}</strong>
@@ -312,7 +316,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
        onClick={()=>updateSplit(row.key,{loads:row.loads.filter(item=>item.key!==load.key)})}>×</button>}
      </div>
      <div className="form-grid">
-      <label>Patente o referencia (opcional)<input id={'harvest-truck-'+load.key} autoComplete="off" maxLength={200} value={load.reference}
+      <label>{plantDelivery?'Patente o referencia':'Patente'}<input id={'harvest-truck-'+load.key} autoComplete="off" required maxLength={200} value={load.reference}
        onChange={event=>updateLoad(row,load.key,{reference:event.target.value})}/></label>
       <label>Toneladas cargadas<input autoComplete="off" inputMode="decimal" required value={load.tonnes}
        onChange={event=>updateLoad(row,load.key,{tonnes:event.target.value})}/></label>
