@@ -18,8 +18,11 @@ import {contactsForMovement} from "@/lib/cometa-contacts";
 import type {CometaContact} from "@/lib/cometa-contacts";
 
 const message=(error:unknown)=>(error as {message?:string})?.message||'No se pudo guardar. Podés reintentar.';
-type Split={key:string;kind:GrainStore['kind']|'direct_sale';store_id:string;tonnes:string;recipient:string;reference:string};
-const split=(previous?:Split):Split=>({key:crypto.randomUUID(),kind:previous?.kind||'silo',store_id:previous?.store_id||'',tonnes:'',recipient:previous?.recipient||'',reference:''});
+type Load={key:string;tonnes:string;reference:string};
+type Split={key:string;kind:GrainStore['kind']|'direct_sale';store_id:string;recipient:string;loads:Load[]};
+const newLoad=():Load=>({key:crypto.randomUUID(),tonnes:'',reference:''});
+const split=(previous?:Split):Split=>({key:crypto.randomUUID(),kind:previous?.kind||'silo',store_id:previous?.store_id||'',recipient:previous?.recipient||'',loads:[newLoad()]});
+const harvestAllocationLimit=100;
 const harvestCrops=['Maíz','Soja','Trigo'];
 
 function seasonForCrop(crop:string){
@@ -69,8 +72,8 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
   setCollapsedGroups(next);
   try{window.sessionStorage.setItem(collapsedGroupsKey,next.join(','))}catch{/* El plegado funciona durante la visita si el almacenamiento está bloqueado. */}
  }
- function saved(_store?:GrainStore,keepOpen=false){
-  if(!keepOpen)setForm(null);
+ function saved(){
+  setForm(null);
   setVersion(value=>value+1);
  }
  async function voidOperation(){
@@ -140,7 +143,7 @@ function HarvestLotSummary({harvests,fields,campaign,canWrite,onAdd,onHistory}:{
  </section>;
 }
 
-function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreated,initialStoreKind,initialBagField,harvestStart,initialCampaign,contacts=[],contactError=""}:{form:'harvest'|'field'|'store';editing:GrainStore|GrainField|null;data:GrainData;organization:string;onClose:()=>void;onSaved:(store?:GrainStore,keepOpen?:boolean)=>void;onStoreCreated?:(store:GrainStore)=>void;initialStoreKind?:GrainStore['kind'];initialBagField?:string;harvestStart?:Harvest|null;initialCampaign?:string;contacts?:CometaContact[];contactError?:string}){
+function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreated,initialStoreKind,initialBagField,harvestStart,initialCampaign,contacts=[],contactError=""}:{form:'harvest'|'field'|'store';editing:GrainStore|GrainField|null;data:GrainData;organization:string;onClose:()=>void;onSaved:(store?:GrainStore)=>void;onStoreCreated?:(store:GrainStore)=>void;initialStoreKind?:GrainStore['kind'];initialBagField?:string;harvestStart?:Harvest|null;initialCampaign?:string;contacts?:CometaContact[];contactError?:string}){
  const [hectares,setHectares]=React.useState(editing&&'hectares' in editing&&editing.hectares?String(editing.hectares).replace('.',','):'');
  const [scope]=React.useState(()=>crypto.randomUUID()),[name,setName]=React.useState(editing?.name||''),[location,setLocation]=React.useState(editing&&'location' in editing&&!(editing.kind==='plant'&&editing.location===editing.name)?editing.location:''),[storeKind,setStoreKind]=React.useState(editing&&'kind' in editing?editing.kind:initialStoreKind||'silo'),[capacity,setCapacity]=React.useState(editing&&'capacity' in editing&&editing.capacity?String(editing.capacity).replace('.',','):''),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
  const fields=data.fields.filter(row=>!row.deleted_at);
@@ -153,7 +156,6 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
   return fields.find(row=>row.id===initialBagField)?.id||'';
  });
  const [date,setDate]=React.useState(argentinaDay);
- const [savedDates,setSavedDates]=React.useState<Record<string,string>>({});
  const [field,setField]=React.useState(harvestStart?.field_id||'');
  const [crop,setCrop]=React.useState(harvestStart?.crop||'');
  const [season,setSeason]=React.useState(harvestStart?.season||seasonForCrop(harvestStart?.crop||''));
@@ -162,32 +164,47 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
   return harvestStart?.campaign||initialCampaign||year+'/'+String(year+1).slice(-2);
  });
  const [splits,setSplits]=React.useState<Split[]>(()=>[split()]);
- const [savedAmount,setSavedAmount]=React.useState<number|null>(null);
  const [creatingBag,setCreatingBag]=React.useState<string|null>(null);
  const working=React.useRef(false),attempt=React.useRef<{signature:string;id:string}|null>(null);
- const firstTonnes=React.useRef<HTMLInputElement>(null),focusNextLoad=React.useRef(false);
+ const nextTruck=React.useRef<string|null>(null);
  const title=form==='harvest'?'Registrar cosecha':form==='field'?(editing?'Editar lote':'Agregar lote'):(storeKind==='plant'?(editing?'Editar planta':'Agregar planta'):editing?'Editar almacenamiento':initialStoreKind==='bag'?'Crear silo bolsa':'Agregar silo / silo bolsa');
  const year=Number(argentinaDay().slice(0,4));
  const campaigns=Array.from(new Set([...Array.from({length:Math.max(year+2,2025)-2025+1},(_,index)=>{const start=2025+index;return start+'/'+String(start+1).slice(-2)}),...data.harvests.map(row=>row.campaign).filter(value=>/^\d{4}\/\d{2,4}$/.test(value)&&Number(value.slice(0,4))>=2025)])).sort().reverse();
  const stores=availableGrainStores(data);
  const buyers=contactsForMovement(contacts,'income');
- const total=splits.reduce((sum,row)=>sum+Math.round((parseTonnes(row.tonnes)||0)*1000),0)/1000;
+ const allocations=splits.flatMap(row=>{
+  const loads=row.kind==='direct_sale'?row.loads:row.loads.slice(0,1);
+  return loads.map(load=>({
+   kind:row.kind==='plant'?'delivery':row.kind==='direct_sale'?'direct_sale':'deposit',
+   store_id:row.kind==='direct_sale'?null:row.store_id,
+   tonnes:parseTonnes(load.tonnes),recipient:row.recipient.trim(),reference:load.reference.trim(),
+  }));
+ });
+ const total=allocations.reduce((sum,row)=>sum+Math.round((row.tonnes??0)*1000),0)/1000;
+ const atAllocationLimit=allocations.length>=harvestAllocationLimit;
  const lots=React.useMemo(()=>harvestLotTotals(data.harvests),[data.harvests]);
  const lotKey=harvestLotKey(field,campaign,crop);
  const lot=lots.find(row=>row.key===lotKey);
- const lockedDate=lot?.first.harvest_date||savedDates[lotKey];
+ const lockedDate=lot?.first.harvest_date;
  const loadDate=lockedDate||date;
  const accumulated=field&&crop?(lot?.kilograms||0)/1000:null;
  React.useEffect(()=>{
-  if(busy||!focusNextLoad.current)return;
-  focusNextLoad.current=false;
-  firstTonnes.current?.focus();
- },[busy,splits]);
+  if(!nextTruck.current)return;
+  document.getElementById('harvest-truck-'+nextTruck.current)?.focus();
+  nextTruck.current=null;
+ },[splits]);
  function changeCrop(value:string){setCrop(value);setSeason(seasonForCrop(value))}
  function updateSplit(key:string,update:Partial<Split>){setSplits(rows=>rows.map(row=>row.key===key?{...row,...update}:row))}
+ function updateLoad(row:Split,key:string,update:Partial<Load>){
+  updateSplit(row.key,{loads:row.loads.map(load=>load.key===key?{...load,...update}:load)});
+ }
+ function addTruck(row:Split){
+  const load=newLoad();
+  nextTruck.current=load.key;
+  updateSplit(row.key,{loads:[...row.loads,load]});
+ }
  async function save(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(working.current||!supabase)return;setError('');
-  const keepOpen=form==='harvest'&&(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='add-another';
   let rpc:string,args:Record<string,unknown>;
   if(form==='field'){
    const area=hectares.trim()?parseTonnes(hectares):null;
@@ -204,14 +221,16 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    if(!loadDate||!field||!crop||!['fina','gruesa'].includes(season)){
     setError('Completá la fecha, el lote, el cultivo y el tipo de cosecha.');return;
    }
-   const allocations=splits.map(row=>({kind:row.kind==='plant'?'delivery':row.kind==='direct_sale'?'direct_sale':'deposit',store_id:row.kind==='direct_sale'?null:row.store_id,tonnes:parseTonnes(row.tonnes),recipient:row.recipient.trim(),reference:row.reference.trim()}));
+   if(allocations.length>harvestAllocationLimit){
+    setError('Podés guardar hasta 100 destinos o camiones en una carga.');return;
+   }
    if(allocations.some(row=>row.tonnes===null)){
-    setError('Ingresá toneladas mayores a cero en cada destino, con hasta 3 decimales y sin separador de miles.');return;
+    setError('Ingresá toneladas mayores a cero en cada destino o camión, con hasta 3 decimales y sin separador de miles.');return;
    }
    if(splits.some(row=>row.kind!=='direct_sale'&&!stores.some(store=>store.id===row.store_id&&store.kind===row.kind))){
     setError('Elegí un almacenamiento disponible para cada destino.');return;
    }
-   if(splits.some(row=>row.kind==='plant'&&!row.reference.trim())){
+   if(allocations.some(row=>row.kind==='delivery'&&!row.reference)){
     setError('Identificá cada camión con su patente, remito o referencia.');return;
    }
    if(total>=1e11){setError('El total de toneladas supera el máximo admitido por carga.');return}
@@ -226,13 +245,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    const result=await supabase.rpc(rpc,args);
    if(result.error)throw result.error;
    attempt.current=null;
-   if(keepOpen){
-    setSavedDates(current=>({...current,[lotKey]:loadDate}));
-    setSavedAmount(total);
-    focusNextLoad.current=true;
-    setSplits([split(splits.at(-1))]);
-   }
-   onSaved(form==='store'?result.data as GrainStore:undefined,keepOpen);
+   onSaved(form==='store'?result.data as GrainStore:undefined);
   }catch(err){setError(message(err))}finally{working.current=false;setBusy(false)}
  }
  return <><div className="modal-backdrop stacked-modal"><section className={"modal wide-modal cometa-grain-modal"+(form==='field'?' cometa-field-modal':'')} role="dialog" aria-modal="true" aria-label={title}><div className="section-title"><h3>{title}</h3><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Cerrar">X</button></div><form autoComplete="off" className="modal-form" onSubmit={save}><fieldset disabled={busy} className="cometa-form-fields"><div className={"form-grid compact-form-grid"+(form==='field'?' cometa-field-grid':'')}>
@@ -268,9 +281,11 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
  {form==='harvest'&&<div className="cometa-split-list">
   <div className="section-title">
    <h4>Destinos de la carga</h4>
-   <button className="secondary-button" type="button" disabled={splits.length>=100} onClick={()=>setSplits(rows=>[...rows,split(rows.at(-1))])}>Agregar destino</button>
+   <button className="secondary-button" type="button" disabled={atAllocationLimit} onClick={()=>setSplits(rows=>[...rows,split(rows.at(-1))])}>Agregar destino</button>
   </div>
-  {splits.map((row,index)=><div className="cometa-split" key={row.key}>
+  {splits.map((row,index)=>{
+   const direct=row.kind==='direct_sale',first=row.loads[0];
+   return <div className="cometa-split" key={row.key}>
    <strong>Destino {index+1}</strong>
    <div className="form-grid">
     <label>Tipo de destino<select aria-label={'Tipo de destino '+(index+1)} value={row.kind} onChange={event=>updateSplit(row.key,{kind:event.target.value as Split['kind'],store_id:'',recipient:''})}>
@@ -284,11 +299,29 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
      </select>{row.store_id&&<small className="cometa-store-option-detail">{storeStockDescription(data.stores.find(store=>store.id===row.store_id),data)}</small>}</label>
      {row.kind==='bag'&&<button className="small-button" type="button" onClick={()=>setCreatingBag(row.key)}>+ Crear silo bolsa</button>}
     </div>:<CometaContactInput id={'harvest-buyer-'+row.key} label="Comprador / destino" value={row.recipient} contacts={buyers} onChange={value=>updateSplit(row.key,{recipient:value})}/>}
-    <label>Toneladas del destino<input ref={index===0?firstTonnes:undefined} autoComplete="off" inputMode="decimal" required value={row.tonnes} onChange={event=>updateSplit(row.key,{tonnes:event.target.value})}/></label>
-    <label>Camión / remito / referencia<input autoComplete="off" required={row.kind==='plant'} maxLength={200} value={row.reference} onChange={event=>updateSplit(row.key,{reference:event.target.value})}/></label>
+    {!direct&&<>
+     <label>Toneladas del destino<input autoComplete="off" inputMode="decimal" required value={first.tonnes} onChange={event=>updateLoad(row,first.key,{tonnes:event.target.value})}/></label>
+     <label>Camión / remito / referencia<input autoComplete="off" required={row.kind==='plant'} maxLength={200} value={first.reference} onChange={event=>updateLoad(row,first.key,{reference:event.target.value})}/></label>
+    </>}
    </div>
+   {direct&&<div className="cometa-harvest-trucks">
+    {row.loads.map((load,truckIndex)=><div key={load.key} className="cometa-harvest-truck" role="group" aria-label={'Camión '+(truckIndex+1)}>
+     <div className="cometa-harvest-truck-title">
+      <strong>Camión {truckIndex+1}</strong>
+      {row.loads.length>1&&<button className="circle-icon-button danger-outline-button" type="button" aria-label={'Quitar camión '+(truckIndex+1)}
+       onClick={()=>updateSplit(row.key,{loads:row.loads.filter(item=>item.key!==load.key)})}>×</button>}
+     </div>
+     <div className="form-grid">
+      <label>Patente o referencia (opcional)<input id={'harvest-truck-'+load.key} autoComplete="off" maxLength={200} value={load.reference}
+       onChange={event=>updateLoad(row,load.key,{reference:event.target.value})}/></label>
+      <label>Toneladas cargadas<input autoComplete="off" inputMode="decimal" required value={load.tonnes}
+       onChange={event=>updateLoad(row,load.key,{tonnes:event.target.value})}/></label>
+     </div>
+    </div>)}
+    <button className="small-button" type="button" disabled={atAllocationLimit} onClick={()=>addTruck(row)}>Agregar camión</button>
+   </div>}
    {splits.length>1&&<button className="small-button" type="button" onClick={()=>setSplits(rows=>rows.filter(item=>item.key!==row.key))}>Quitar destino</button>}
-  </div>)}
+  </div>})}
   <div className="cometa-extraction-total" aria-live="polite">
    <strong>Total de esta carga: {tonnes(total)}</strong>
    {accumulated!==null&&<p>Acumulado del lote en la campaña: <strong>{tonnes(accumulated)}</strong></p>}
@@ -296,11 +329,9 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
  </div>}
  {form==='harvest'&&contactError&&<p className="warning-box">No se pudieron cargar los compradores. Podés escribir el destino manualmente.</p>}
  </fieldset>
- {savedAmount!==null&&<p className="success-box" role="status">Se guardaron {tonnes(savedAmount)} en el lote.</p>}
  {error&&<p className="warning-box" role="alert">{error}</p>}
  <div className="modal-actions">
-  <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{savedAmount===null?'Cancelar':'Cerrar'}</button>
+  <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancelar</button>
   <button type="submit" className="primary-button" disabled={busy}>{busy?'Guardando...':'Guardar'}</button>
-  {form==='harvest'&&<button type="submit" value="add-another" className="secondary-button" disabled={busy}>Guardar y agregar otro</button>}
  </div></form></section></div>{creatingBag&&<GrainForm form="store" editing={null} data={data} organization={organization} initialStoreKind="bag" initialBagField={field} onClose={()=>setCreatingBag(null)} onSaved={store=>{if(store){onStoreCreated?.(store);updateSplit(creatingBag,{kind:'bag',store_id:store.id});setCreatingBag(null)}}}/>}</>;
 }

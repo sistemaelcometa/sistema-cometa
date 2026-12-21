@@ -3059,6 +3059,14 @@ button:disabled {
 .cometa-split { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
 .cometa-storage-picker { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .cometa-split .form-grid { align-items: start; }
+.cometa-harvest-trucks { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.cometa-harvest-truck { display: grid; grid-template-columns: minmax(118px,auto) minmax(0,1fr); gap: 8px 12px; align-items: end; }
+.cometa-harvest-truck-title { display: flex; gap: 8px; align-items: center; min-height: 42px; }
+.cometa-harvest-trucks > button { justify-self: start; }
+@media (max-width: 600px) {
+  .cometa-harvest-truck { grid-template-columns: minmax(0,1fr); }
+  .cometa-harvest-truck-title { min-height: 30px; }
+}
 .cometa-storage-picker > button { justify-self: start; }
 .cometa-grain-table th { color: var(--brand-blue); }
 .cometa-harvest-lot-actions { text-align: center; }
