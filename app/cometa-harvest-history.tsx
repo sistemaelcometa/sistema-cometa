@@ -2,10 +2,8 @@
 
 import * as React from "react";
 import {supabase} from "@/lib/supabase/client";
-import {grainEventName,groupGrainEvents,harvestLotKey,kilograms,loadedKilograms,storeLabel} from "@/lib/cometa-grain";
+import {grainEventName,grainHistoryDateLabel,groupGrainEvents,harvestLotKey,kilograms,loadedKilograms,storeLabel} from "@/lib/cometa-grain";
 import type {GrainData,GrainEvent,GrainStore,Harvest} from "@/lib/cometa-grain";
-
-const dateLabel=(date:string)=>date.slice(2).split('-').reverse().join('/');
 
 function movementCode(event:GrainEvent,source?:GrainStore,destination?:GrainStore){
  if(event.request?.stock_clear)return 'LS';
@@ -87,14 +85,14 @@ export function CometaHarvestHistory({data,lot,organization,canWrite,onClose,onC
      const operation=row.kind==='deposit'&&destinationStore
       ?(destinationStore.kind==='bag'?'Silo bolsa':'Silo fijo'):grainEventName(row,sourceStore);
      return <tr key={group.id}>
-      <td>{dateLabel(row.event_date)}</td>
+      <td>{grainHistoryDateLabel(row.event_date)}</td>
       <td><abbr title={operation}>{movementCode(row,sourceStore,destinationStore)}</abbr></td>
       <td>{group.events.map(event=><span className="cometa-history-part" key={event.id}>
        {event.source_id?storageLabel(event.source_id):'Cosecha'}{group.events.length>1?' · '+kilograms(loadedKilograms([event])):''}
       </span>)}</td>
       <td>{destination?storageLabel(destination):row.recipient||'—'}{destination&&row.recipient&&<small className="cometa-history-part">{row.recipient}</small>}</td>
       <td className="cometa-grain-weight"><strong>{kilograms(loadedKilograms(group.events))}</strong>
-       {received&&<small className="cometa-history-part">{kilograms(net)} acreditados{row.received_on?' · '+dateLabel(row.received_on):''}</small>}
+       {received&&<small className="cometa-history-part">{kilograms(net)} acreditados{row.received_on?' · '+grainHistoryDateLabel(row.received_on):''}</small>}
       </td>
       <td>{row.reference||'—'}</td>
       {canWrite&&<td><button className="circle-icon-button danger-outline-button" type="button" disabled={saving}

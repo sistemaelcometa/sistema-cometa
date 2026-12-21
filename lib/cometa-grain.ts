@@ -18,6 +18,7 @@ export function parseTonnes(value:string){
 }
 export const tonnes=(value:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:3}).format(Number(value||0))+' t';
 export const kilograms=(value:number)=>new Intl.NumberFormat('es-AR',{maximumFractionDigits:0}).format(value)+' kg';
+export const grainHistoryDateLabel=(date:string)=>date.slice(2).split('-').reverse().join('/');
 export function parseKilograms(value:string){
  const text=value.trim();
  if(!/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)$/.test(text))return null;
