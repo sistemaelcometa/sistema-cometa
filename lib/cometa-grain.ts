@@ -1,6 +1,6 @@
 export type GrainField={id:string;name:string;hectares?:number|null;deleted_at?:string|null};
 export type GrainStore={id:string;location:string;name:string;kind:'silo'|'bag'|'plant';capacity:number|null;bag_number?:number|null;archived?:boolean;deleted_at?:string|null};
-export type Harvest={id:string;field_id:string;field_name:string;field_hectares?:number|null;harvest_date:string;campaign:string;season?:'fina'|'gruesa'|null;crop:string;tonnes:number;voided:boolean};
+export type Harvest={id:string;field_id:string;field_name:string;field_hectares?:number|null;harvest_date:string;created_at?:string;campaign:string;season?:'fina'|'gruesa'|null;crop:string;tonnes:number;voided:boolean};
 export type GrainUnloading={unloaded_kg:number;shrinkage_kg:number|null;received_on?:string;unloading_updated_at?:string};
 export type GrainEvent={id:string;operation_id:string;harvest_id:string;event_date:string;kind:'deposit'|'direct_sale'|'sale'|'transfer'|'delivery';source_id:string|null;destination_id:string|null;delivery_plant_id?:string|null;receipt_for_event_id?:string|null;tonnes:number;recipient:string;reference:string;voided_at:string|null;request?:{batch_exit?:boolean;stock_clear?:boolean}|null;sequence?:number;created_at?:string;unloaded_kg?:number|null;shrinkage_kg?:number|null;received_on?:string|null;unloading_updated_at?:string|null};
 export type GrainData={fields:GrainField[];stores:GrainStore[];harvests:Harvest[];balances:{harvest_id:string;store_id:string;tonnes:number}[];events:GrainEvent[]};
@@ -81,7 +81,7 @@ export function harvestLotKey(fieldId:string,campaign:string,crop:string){
 }
 
 export function harvestLotTotals(harvests:Harvest[]){
- const lots=new Map<string,{key:string;latest:Harvest;kilograms:number}>();
+ const lots=new Map<string,{key:string;first:Harvest;latest:Harvest;kilograms:number}>();
  for(const harvest of harvests){
   if(harvest.voided)continue;
   const key=harvestLotKey(harvest.field_id,harvest.campaign,harvest.crop);
@@ -89,8 +89,11 @@ export function harvestLotTotals(harvests:Harvest[]){
   const lot=lots.get(key);
   if(lot){
    lot.kilograms+=kilograms;
+   const registeredOrder=harvest.created_at&&lot.first.created_at
+    ?harvest.created_at.localeCompare(lot.first.created_at):harvest.harvest_date.localeCompare(lot.first.harvest_date);
+   if(registeredOrder<0||registeredOrder===0&&harvest.id<lot.first.id)lot.first=harvest;
    if(harvest.harvest_date>lot.latest.harvest_date)lot.latest=harvest;
-  }else lots.set(key,{key,latest:harvest,kilograms});
+  }else lots.set(key,{key,first:harvest,latest:harvest,kilograms});
  }
  return Array.from(lots.values()).sort((a,b)=>a.latest.field_name.localeCompare(b.latest.field_name,'es')||b.latest.campaign.localeCompare(a.latest.campaign)||a.latest.crop.localeCompare(b.latest.crop,'es'));
 }

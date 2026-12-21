@@ -163,4 +163,65 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   assert.equal(await stock(bag),20);
   assert.deepEqual(await q('select id from cometa_movements'),[]);
  });
+
+ await t.test('the first registration fixes future dates and individual destinations can be canceled safely',async()=>{
+  const startDate='2026-02-12',legacyDate='2026-02-10',laterDate='2026-02-13',campaign='2026/27';
+  const save=async(rows,day,crop='Maíz',id=randomUUID(),season='gruesa')=>{
+   const total=rows.reduce((sum,row)=>sum+row.tonnes,0);
+   await q('select register_cometa_harvest_with_season($1,$2,$3,$4,$5,$6,$7,$8,$9)',[org,id,day,field,campaign,crop,total,JSON.stringify(rows),season]);
+   return id;
+  };
+  const destinations=[{kind:'deposit',store_id:silo,tonnes:8},{kind:'direct_sale',tonnes:2},dispatch(plant,4,'EE 555 EE')];
+  const first=await save(destinations,startDate),olderDate=await save([{kind:'direct_sale',tonnes:3}],legacyDate);
+  await q("update cometa_harvests set created_at='2026-02-12T12:00:00Z' where id=$1",[first]);
+  await q("update cometa_harvests set created_at='2026-02-13T12:00:00Z' where id=$1",[olderDate]);
+  const migration=await read('094_cometa_harvest_date_and_history_void.sql');
+  await db.exec(migration);
+  const laterRows=[{kind:'direct_sale',tonnes:1}],later=await save(laterRows,laterDate,'MAIZ');
+  await save(laterRows,laterDate,'MAIZ',later);
+  const wheat=await save(laterRows,laterDate,'Trigo',randomUUID(),'fina');
+  let state=await report();
+  const recordedDay=id=>state.harvests.find(harvest=>harvest.id===id).harvest_date;
+  assert.equal(recordedDay(olderDate),legacyDate);
+  assert.equal(recordedDay(later),startDate);
+  assert.equal(recordedDay(wheat),laterDate);
+  assert.equal(state.events.find(event=>event.harvest_id===later).event_date,startDate);
+
+  const part=kind=>state.events.find(event=>event.harvest_id===first&&event.kind===kind&&!event.receipt_for_event_id);
+  const cancelLine=(id,organization=org)=>q('select void_cometa_harvest_history_movement($1,$2)',[organization,id]);
+  const stockFor=(state,store)=>state.balances.find(row=>row.harvest_id===first&&row.store_id===store)?.tonnes??0;
+  const delivery=part('delivery'),direct=part('direct_sale'),deposit=part('deposit');
+  await receive(delivery.id,3900,100,null,laterDate);
+  await assert.rejects(cancelLine(direct.id,other),/permisos/);
+  await cancelLine(direct.id);
+  await cancelLine(direct.id);
+  await save(destinations,startDate,'Maíz',first);
+  state=await report();
+  assert.equal(state.harvests.find(row=>row.id===first).tonnes,12);
+  assert.equal(stockFor(state,silo),8);
+  assert.equal(stockFor(state,plant),3.8);
+  assert.ok(part('direct_sale').voided_at);
+  assert.equal(part('delivery').voided_at,null);
+  const receipt=state.events.find(event=>event.receipt_for_event_id===delivery.id);
+  await assert.rejects(cancelLine(receipt.id),/No se encontro/);
+
+  const sale=randomUUID();
+  await q("select register_cometa_grain_batch($1,$2,$3,'sale',$4,null,'Comprador','')",[org,sale,laterDate,JSON.stringify([{source_id:plant,harvest_id:first,tonnes:1}])]);
+  await assert.rejects(cancelLine(delivery.id),/salidas posteriores/);
+  const exitEvent=(await report()).events.find(event=>event.operation_id===sale);
+  await cancelLine(exitEvent.id);
+  await cancelLine(delivery.id);
+  state=await report();
+  assert.equal(stockFor(state,plant),0);
+  assert.equal(stockFor(state,silo),8);
+  assert.ok(state.events.find(event=>event.id===receipt.id).voided_at);
+  assert.equal(state.harvests.find(row=>row.id===first).tonnes,8);
+  await cancelLine(deposit.id);
+  await db.exec(migration);
+  state=await report();
+  assert.equal(stockFor(state,silo),0);
+  assert.equal(state.harvests.find(row=>row.id===first).voided,true);
+  assert.equal((await q("select count(*)::int as n from audit_logs where action='cometa_harvest_destination_voided' and operation_id=$1",[first]))[0].n,3);
+  assert.deepEqual(await q('select id from cometa_movements'),[]);
+ });
 });

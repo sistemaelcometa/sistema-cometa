@@ -100,7 +100,8 @@ export function CometaGrain({organization,canWrite,view,contacts=[],contactError
   </>}
   {!loading&&!error&&view==='storage'&&<CometaStorage data={data} canWrite={canWrite} bagLocation={bagLocationFilter} onBagLocationChange={setBagLocationFilter} onEdit={store=>open('store',store)} onRemove={setRemovingBag} onAddPlant={()=>open('store',null,'plant')} onSellFromPlant={setExtracting} collapsedGroups={collapsedGroups} onToggleGroup={toggleStorageGroup}/>}
   {!loading&&!error&&view==='storage'&&<CometaGrainHistory data={data} canWrite={canWrite} filter={filter} onFilter={setFilter} onVoid={id=>{setError('');setVoiding(id)}} onUnload={setUnloading}/>}
-  {lotHistory&&<CometaHarvestHistory data={data} lot={lotHistory} onClose={()=>setLotHistory(null)}/>}
+  {lotHistory&&<CometaHarvestHistory data={data} lot={lotHistory} organization={organization} canWrite={canWrite}
+   onClose={()=>setLotHistory(null)} onChanged={()=>setVersion(value=>value+1)}/>}
   {unloading&&<CometaGrainUnloading organization={organization} events={unloading} plantName={data.stores.find(store=>store.id===unloading[0].delivery_plant_id)?.name} onClose={()=>setUnloading(null)} onSaved={weights=>{const ids=new Set(unloading.map(row=>row.id));setData(current=>({...current,events:current.events.map(row=>ids.has(row.id)?{...row,...weights}:row)}));setUnloading(null);setVersion(value=>value+1)}}/>}
   {extracting&&<CometaExtraction initialKind={typeof extracting==='string'?extracting:'sale'} sourcePlant={typeof extracting==='string'?undefined:extracting} organization={organization} data={data} contacts={contacts} contactError={contactError} onClose={()=>setExtracting(null)} onSaved={()=>{setExtracting(null);setVersion(value=>value+1)}}/>}
   {clearing&&<CometaClearStock organization={organization} data={data} onClose={()=>{setClearing(false);setVersion(value=>value+1)}} onSaved={()=>{setClearing(false);setVersion(value=>value+1)}} onReload={()=>setVersion(value=>value+1)}/>}
@@ -152,6 +153,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
   return fields.find(row=>row.id===initialBagField)?.id||'';
  });
  const [date,setDate]=React.useState(argentinaDay);
+ const [savedDates,setSavedDates]=React.useState<Record<string,string>>({});
  const [field,setField]=React.useState(harvestStart?.field_id||'');
  const [crop,setCrop]=React.useState(harvestStart?.crop||'');
  const [season,setSeason]=React.useState(harvestStart?.season||seasonForCrop(harvestStart?.crop||''));
@@ -171,7 +173,11 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
  const buyers=contactsForMovement(contacts,'income');
  const total=splits.reduce((sum,row)=>sum+Math.round((parseTonnes(row.tonnes)||0)*1000),0)/1000;
  const lots=React.useMemo(()=>harvestLotTotals(data.harvests),[data.harvests]);
- const accumulated=field&&crop?(lots.find(lot=>lot.key===harvestLotKey(field,campaign,crop))?.kilograms||0)/1000:null;
+ const lotKey=harvestLotKey(field,campaign,crop);
+ const lot=lots.find(row=>row.key===lotKey);
+ const lockedDate=lot?.first.harvest_date||savedDates[lotKey];
+ const loadDate=lockedDate||date;
+ const accumulated=field&&crop?(lot?.kilograms||0)/1000:null;
  React.useEffect(()=>{
   if(busy||!focusNextLoad.current)return;
   focusNextLoad.current=false;
@@ -195,7 +201,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    if(storeKind!=='plant'&&!selectedLocation){setError('Completá la ubicación del almacenamiento.');return}
    rpc='save_cometa_grain_store';args={target_organization_id:organization,entry_kind:storeKind,entry_name:name.trim(),entry_location:storeKind==='plant'?(selectedLocation||name.trim()):selectedLocation,entry_capacity:cap,target_id:editing?.id||null};
   }else{
-   if(!date||!field||!crop||!['fina','gruesa'].includes(season)){
+   if(!loadDate||!field||!crop||!['fina','gruesa'].includes(season)){
     setError('Completá la fecha, el lote, el cultivo y el tipo de cosecha.');return;
    }
    const allocations=splits.map(row=>({kind:row.kind==='plant'?'delivery':row.kind==='direct_sale'?'direct_sale':'deposit',store_id:row.kind==='direct_sale'?null:row.store_id,tonnes:parseTonnes(row.tonnes),recipient:row.recipient.trim(),reference:row.reference.trim()}));
@@ -210,7 +216,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    }
    if(total>=1e11){setError('El total de toneladas supera el máximo admitido por carga.');return}
    rpc='register_cometa_harvest_with_season';
-   args={target_organization_id:organization,entry_date:date,entry_field_id:field,entry_campaign:campaign.trim(),entry_season:season,entry_crop:crop.trim(),entry_tonnes:total,allocations};
+   args={target_organization_id:organization,entry_date:loadDate,entry_field_id:field,entry_campaign:campaign.trim(),entry_season:season,entry_crop:crop.trim(),entry_tonnes:total,allocations};
   }
   if(form==='harvest'||form==='store'&&!editing){
    const signature=JSON.stringify(args);if(attempt.current?.signature!==signature)attempt.current={signature,id:crypto.randomUUID()};args.operation_id=attempt.current.id;
@@ -221,6 +227,7 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    if(result.error)throw result.error;
    attempt.current=null;
    if(keepOpen){
+    setSavedDates(current=>({...current,[lotKey]:loadDate}));
     setSavedAmount(total);
     focusNextLoad.current=true;
     setSplits([split(splits.at(-1))]);
@@ -253,7 +260,9 @@ function GrainForm({form,editing,data,organization,onClose,onSaved,onStoreCreate
    <label>Campaña<select aria-label="Campaña" required value={campaign} onChange={event=>setCampaign(event.target.value)}>{campaign&&!campaigns.includes(campaign)&&<option value={campaign}>{campaign}</option>}{campaigns.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
    <label>Cultivo<select aria-label="Cultivo" required value={crop} onChange={event=>changeCrop(event.target.value)}><option value="">Elegir cultivo</option>{crop&&!harvestCrops.includes(crop)&&<option value={crop}>{crop}</option>}{harvestCrops.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
    <label>Tipo de cosecha<select aria-label="Tipo de cosecha" required value={season} onChange={event=>setSeason(event.target.value)}><option value="">Elegí un cultivo</option><option value="fina">Fina</option><option value="gruesa">Gruesa</option></select></label>
-   <label>Fecha de carga<input type="date" required value={date} onChange={event=>setDate(event.target.value)}/></label>
+   <label>Fecha de carga<input aria-label="Fecha de carga" aria-describedby={lockedDate?scope+'-harvest-date-help':undefined}
+    type="date" required disabled={!!lockedDate} value={loadDate} onChange={event=>setDate(event.target.value)}/>
+    {lockedDate&&<small id={scope+'-harvest-date-help'}>Fecha de la primera carga del lote.</small>}</label>
   </>}
  </div>
  {form==='harvest'&&<div className="cometa-split-list">

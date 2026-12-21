@@ -19,7 +19,10 @@ test('lot totals add valid loads across dates and keep campaigns, crops and lot 
  ]);
  assert.equal(totals.length,4);
  assert.equal(totals.find(lot=>lot.latest.id==='later')?.kilograms,70000);
+ assert.equal(totals.find(lot=>lot.latest.id==='later')?.first.id,'first');
  assert.deepEqual(totals.filter(lot=>lot.latest.id!=='later').map(lot=>lot.kilograms).sort(),[2000,3000,4000]);
+ const backdated={...later,harvest_date:'2026-12-09',created_at:'2026-12-11T09:00:00Z'};
+ assert.equal(harvestLotTotals([backdated,{...first,created_at:'2026-12-10T09:00:00Z'}])[0].first.id,'first');
 });
 
 test('grain ledger balances split harvests, transfers and sales, preserving origins, permissions and corrections',async()=>{
