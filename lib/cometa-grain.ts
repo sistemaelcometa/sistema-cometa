@@ -25,7 +25,8 @@ export function parseKilograms(value:string){
  const amount=Number(text.replaceAll('.',''));
  return Number.isSafeInteger(amount)&&amount>=0&&amount<1e14?amount:null;
 }
-export const isTruckEvent=(event:GrainEvent)=>(event.kind==='delivery'||event.kind==='sale'||event.kind==='direct_sale')&&!event.request?.stock_clear;
+export const isTruckEvent=(event:GrainEvent,source?:GrainStore)=>
+ (event.kind==='delivery'||event.kind==='direct_sale'||event.kind==='sale'&&source?.kind!=='plant')&&!event.request?.stock_clear;
 export const loadedKilograms=(events:GrainEvent[])=>events.reduce((sum,event)=>sum+Math.round(Number(event.tonnes)*1000),0);
 export const hectaresLabel=(value?:number|null)=>Number(value)>0?new Intl.NumberFormat('es-AR',{maximumFractionDigits:3}).format(Number(value))+' ha':'Sin superficie';
 export function harvestYield(amount:number,area?:number|null){
@@ -79,6 +80,41 @@ const normalizeCrop=(value:string)=>value.trim().toLocaleLowerCase().normalize('
 
 export function harvestLotKey(fieldId:string,campaign:string,crop:string){
  return JSON.stringify([fieldId,campaign,normalizeCrop(crop)]);
+}
+
+type PlantSalePart={harvestId:string;kilograms:number};
+
+export function plantSaleLots(data:GrainData,storeId:string){
+ const harvests=new Map(data.harvests.map(row=>[row.id,row]));
+ const groups=new Map<string,{id:string;label:string;kilograms:number;parts:PlantSalePart[]}>();
+ const balances=data.balances.filter(row=>row.store_id===storeId&&Number(row.tonnes)>0)
+  .sort((a,b)=>{
+   const first=harvests.get(a.harvest_id),second=harvests.get(b.harvest_id);
+   return (first?.harvest_date||'').localeCompare(second?.harvest_date||'')
+    ||(first?.created_at||'').localeCompare(second?.created_at||'')||a.harvest_id.localeCompare(b.harvest_id);
+  });
+ for(const balance of balances){
+  const harvest=harvests.get(balance.harvest_id);
+  const id=harvest?JSON.stringify([harvestLotKey(harvest.field_id,harvest.campaign,harvest.crop),harvest.season??null]):balance.harvest_id;
+  const group=groups.get(id)??{id,label:harvestLabel(harvest)||'Partida sin datos de cosecha',kilograms:0,parts:[]};
+  const kilograms=Math.round(Number(balance.tonnes)*1000);
+  group.kilograms+=kilograms;
+  group.parts.push({harvestId:balance.harvest_id,kilograms});
+  groups.set(id,group);
+ }
+ return Array.from(groups.values()).sort((a,b)=>a.label.localeCompare(b.label,'es'));
+}
+
+export function plantSaleSources(storeId:string,parts:PlantSalePart[],kilograms:number){
+ const sources:{source_id:string;harvest_id:string;tonnes:number}[]=[];
+ let remaining=kilograms;
+ for(const part of parts){
+  if(remaining===0)break;
+  const amount=Math.min(remaining,part.kilograms);
+  sources.push({source_id:storeId,harvest_id:part.harvestId,tonnes:amount/1000});
+  remaining-=amount;
+ }
+ return remaining===0?sources:null;
 }
 
 export function harvestLotTotals(harvests:Harvest[]){

@@ -11,8 +11,11 @@ test('truck weight entry handles Argentine thousands and preserves one truck acr
  assert.equal(parseKilograms('30.000'),30000);assert.equal(parseKilograms('29000'),29000);assert.equal(parseKilograms('0'),0);
  for(const input of ['', '-1','29,5','29.5','NaN','Infinity','1e3','1.00','100000000000000'])assert.equal(parseKilograms(input),null);
  const events=[{id:'a',operation_id:'truck',tonnes:10.001,kind:'sale',request:{batch_exit:true}},{id:'b',operation_id:'truck',tonnes:19.999,kind:'sale',request:{batch_exit:true}}];
- const group=groupGrainEvents(events)[0];assert.equal(loadedKilograms(group.events),30000);assert.ok(group.events.every(isTruckEvent));
+ const group=groupGrainEvents(events)[0];assert.equal(loadedKilograms(group.events),30000);assert.ok(group.events.every(event=>isTruckEvent(event)));
  assert.equal(isTruckEvent({kind:'sale',request:{stock_clear:true}}),false);assert.equal(isTruckEvent({kind:'transfer'}),false);assert.equal(isTruckEvent({kind:'direct_sale'}),true);
+ assert.equal(isTruckEvent({kind:'sale'},{kind:'plant'}),false);
+ assert.equal(isTruckEvent({kind:'sale'},{kind:'silo'}),true);
+ assert.equal(isTruckEvent({kind:'delivery'},{kind:'plant'}),true);
 });
 
 test('unloading is independent of stock and cash; one weighing per truck, separate direct-sale trucks, safe retries, correction and role enforcement',async()=>{

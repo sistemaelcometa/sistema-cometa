@@ -18,7 +18,8 @@ export function CometaGrainHistory({data,canWrite,filter,page,onFilter,onPageCha
  const visibleGroups=groups.slice(first,first+pageSize);
  return <section className="panel"><div className="section-title"><h4>Historial de grano</h4><label className="field">Buscar<input autoComplete="off" type="search" value={filter} onChange={event=>onFilter(event.target.value)} placeholder="Lote, cultivo, silo, detalle o referencia"/></label></div>
   {!groups.length?<p className="empty-state">Sin operaciones para mostrar.</p>:<div className="responsive-table"><table className="cometa-grain-table" aria-label="Historial de grano"><thead><tr>{['Fecha','Operación','Origen de cosecha','Desde','Hasta / detalle','Toneladas','Kg cargados','Kg descargados','Diferencia (kg)','Kg disponibles','Referencia','Acciones'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{visibleGroups.map(group=>{
-   const row=group.events[0],multiple=group.events.length>1,loaded=loadedKilograms(group.events),truck=group.events.every(isTruckEvent),unloaded=row.unloaded_kg??null,valid=group.events.every(event=>!event.voided_at);
+   const row=group.events[0],multiple=group.events.length>1,loaded=loadedKilograms(group.events),unloaded=row.unloaded_kg??null,valid=group.events.every(event=>!event.voided_at);
+   const truck=group.events.every(event=>isTruckEvent(event,stores.get(event.source_id||'')));
    const shrinkage=row.shrinkage_kg??null;
    const available=unloaded!==null&&shrinkage!==null?Number(unloaded)-Number(shrinkage):null;
    const pending=valid&&truck&&available===null;

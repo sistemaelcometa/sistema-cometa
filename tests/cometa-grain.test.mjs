@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
-import {harvestLotTotals} from '../lib/cometa-grain.ts';
+import {harvestLotTotals,plantSaleLots,plantSaleSources} from '../lib/cometa-grain.ts';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 function fn(source,name){const start=source.indexOf('create or replace function '+name+'(');return source.slice(start,source.indexOf('$$;',source.indexOf('as $$',start))+3)}
 
@@ -23,6 +23,26 @@ test('lot totals add valid loads across dates and keep campaigns, crops and lot 
  assert.deepEqual(totals.filter(lot=>lot.latest.id!=='later').map(lot=>lot.kilograms).sort(),[2000,3000,4000]);
  const backdated={...later,harvest_date:'2026-12-09',created_at:'2026-12-11T09:00:00Z'};
  assert.equal(harvestLotTotals([backdated,{...first,created_at:'2026-12-10T09:00:00Z'}])[0].first.id,'first');
+});
+
+test('plant sales offer one balance per lot and use the oldest underlying harvests first',()=>{
+ const first={id:'first',field_id:'binner',field_name:'FREYRE BINNER',crop:'Trigo',campaign:'2026/27',season:'fina',harvest_date:'2026-11-17'};
+ const later={...first,id:'later',harvest_date:'2026-12-21'};
+ const previous={...first,id:'previous',campaign:'2025/26'};
+ const lots=plantSaleLots({harvests:[later,first,previous],balances:[
+  {harvest_id:'later',store_id:'plant',tonnes:15.52},
+  {harvest_id:'first',store_id:'plant',tonnes:20},
+  {harvest_id:'previous',store_id:'plant',tonnes:5},
+  {harvest_id:'first',store_id:'other-plant',tonnes:50},
+ ]},'plant');
+ assert.equal(lots.length,2);
+ const lot=lots.find(row=>row.label==='FREYRE BINNER · Trigo · 2026/27 · Fina');
+ assert.equal(lot.kilograms,35520);
+ assert.deepEqual(plantSaleSources('plant',lot.parts,30000),[
+  {source_id:'plant',harvest_id:'first',tonnes:20},
+  {source_id:'plant',harvest_id:'later',tonnes:10},
+ ]);
+ assert.equal(plantSaleSources('plant',lot.parts,35521),null);
 });
 
 test('grain ledger balances split harvests, transfers and sales, preserving origins, permissions and corrections',async()=>{

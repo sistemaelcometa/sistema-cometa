@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,grainStoreSummary,groupGrainEvents,harvestLabel,kilograms,storeLabel,tonnes} from "@/lib/cometa-grain";
+import {availableGrainStores,isStoreArchived,bagReferenceTonnes,bagNumberLabel,grainLocationKey,grainStoreSummary,groupGrainEvents,harvestLabel,storeLabel,tonnes} from "@/lib/cometa-grain";
 import type {GrainData,GrainStore} from "@/lib/cometa-grain";
 
 const cropColors=['#98bd7c','#e3c16c','#84b9d3','#bb9acd','#d4967b','#7db8a8'];
@@ -78,9 +78,9 @@ export function CometaStorage({data,canWrite,bagLocation,onBagLocationChange,onE
    return <article key={plant.id} className="panel cometa-store-card" aria-label={plant.name}>
     <div className="section-title"><div><h4>{plant.name}</h4>{plant.location!==plant.name&&<small>{plant.location}</small>}</div>{canWrite&&<button className="small-button" onClick={()=>onEdit(plant)}>Editar</button>}</div>
     <div className="cometa-store-summary">
-     <strong className="cometa-stock-amount">{kilograms(Math.round(total*1000))} disponibles</strong>
+     <strong className="cometa-stock-amount">{tonnes(total)} disponibles</strong>
      {trucks>0&&<small>{trucks===1?'1 camión pendiente de recepción':trucks+' camiones pendientes de recepción'}</small>}
-     {crops.length>0&&<ul className="cometa-crop-list">{crops.map(crop=><li key={crop.name}><span><i style={{background:cropColor(crop.name)}} aria-hidden="true"/>{crop.name}</span><strong>{kilograms(Math.round(crop.tonnes*1000))}</strong></li>)}</ul>}
+     {crops.length>0&&<ul className="cometa-crop-list">{crops.map(crop=><li key={crop.name}><span><i style={{background:cropColor(crop.name)}} aria-hidden="true"/>{crop.name}</span><strong>{tonnes(crop.tonnes)}</strong></li>)}</ul>}
     </div>
     {canWrite&&total>0&&<div className="inline-actions"><button className="primary-button" onClick={()=>onSellFromPlant(plant)}>Vender desde esta planta</button></div>}
    </article>;
