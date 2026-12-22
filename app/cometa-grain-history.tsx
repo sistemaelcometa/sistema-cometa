@@ -1,4 +1,5 @@
 "use client";
+import {ArrowDownToLine,Pencil,X} from "lucide-react";
 import {grainEventName,grainHistoryDateLabel,groupGrainEvents,harvestLabel,isTruckEvent,kilograms,loadedKilograms,storeLabel,tonnes} from "@/lib/cometa-grain";
 import type {GrainData,GrainEvent} from "@/lib/cometa-grain";
 
@@ -24,6 +25,9 @@ export function CometaGrainHistory({data,canWrite,filter,page,onFilter,onPageCha
    const available=unloaded!==null&&shrinkage!==null?Number(unloaded)-Number(shrinkage):null;
    const pending=valid&&truck&&available===null;
    const delivery=row.kind==='delivery',destination=row.destination_id||row.delivery_plant_id;
+   const editWeight=delivery?available!==null:unloaded!==null;
+   const weightAction=delivery?(editWeight?'Editar recepción':'Registrar recepción'):(editWeight?'Editar descarga':'Registrar descarga');
+   const WeightIcon=editWeight?Pencil:ArrowDownToLine;
    return <tr key={group.id} className={pending?'cometa-grain-pending':undefined}>
     <td>{grainHistoryDateLabel(row.event_date)}</td>
     <td className="cometa-grain-operation">{operationName(row)}{!valid&&<small className="payment-allocation-detail">Anulada</small>}</td>
@@ -39,7 +43,10 @@ export function CometaGrainHistory({data,canWrite,filter,page,onFilter,onPageCha
      ? available===null?'Merma pendiente':<><strong>{kilograms(available)}</strong><small className="cometa-history-part">Merma {kilograms(Number(shrinkage))}</small></>
      : '—'}</td>
     <td>{row.reference||'-'}</td>
-    <td>{canWrite&&valid&&<div className="inline-actions">{truck&&<button className="small-button" onClick={()=>onUnload(group.events)}>{delivery?(available===null?'Registrar recepción':'Editar recepción'):unloaded===null?'Registrar descarga':'Editar descarga'}</button>}{(row.kind==='sale'||row.kind==='transfer'||delivery&&row.source_id)&&<button className="small-button" onClick={()=>onVoid(row.operation_id)}>Anular</button>}</div>}</td>
+    <td>{canWrite&&valid&&<div className="inline-actions cometa-grain-row-actions">
+     {truck&&<button className="circle-icon-button" type="button" title={weightAction} aria-label={weightAction} onClick={()=>onUnload(group.events)}><WeightIcon size={16} aria-hidden="true"/></button>}
+     {(row.kind==='sale'||row.kind==='transfer'||delivery&&row.source_id)&&<button className="circle-icon-button danger-outline-button" type="button" title="Anular operación" aria-label="Anular operación" onClick={()=>onVoid(row.operation_id)}><X size={17} aria-hidden="true"/></button>}
+    </div>}</td>
    </tr>;
   })}</tbody></table></div>}
   {pages>1&&<nav className="table-pagination" aria-label="Paginación del historial de grano">

@@ -3070,6 +3070,8 @@ button:disabled {
 }
 .cometa-storage-picker > button { justify-self: start; }
 .cometa-grain-table th { color: var(--brand-blue); }
+.cometa-grain-row-actions { flex-wrap: nowrap; gap: 6px; }
+.cometa-grain-row-actions button { flex-shrink: 0; }
 .cometa-harvest-lot-actions { text-align: center; }
 .cometa-harvest-lot-actions .inline-actions { justify-content: center; flex-wrap: nowrap; }
 .cometa-grain-weight { white-space: nowrap; }
