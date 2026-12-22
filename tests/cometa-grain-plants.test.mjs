@@ -184,6 +184,38 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   await cancel(bagTruck);
   assert.equal(await stock(bag),20);
   assert.equal((await report()).events.find(event=>event.operation_id===fixedTruck).voided_at,null);
+  const truckMigration=await read('097_cometa_acopio_trucks.sql');
+  await db.exec(truckMigration);
+  await db.exec(truckMigration);
+  const createTruck=(source_id,harvest_id,tonnes,reference)=>({operation_id:randomUUID(),reference,sources:[{source_id,harvest_id,tonnes}]});
+  const registerTrucks=(kind,trucks,destination=null,organization=org)=>q(
+   'select register_cometa_grain_trucks($1,$2,$3,$4,$5,$6) as ids',
+   [organization,receiptDate,kind,destination,'Comprador',JSON.stringify(trucks)]
+  );
+  const invalidBatch=[createTruck(silo,h1,1,'PRIMERO'),createTruck(bag,bagHarvest,21,'SIN SALDO')];
+  await assert.rejects(registerTrucks('sale',invalidBatch),/supera el saldo/);
+  assert.ok(!(await report()).events.some(event=>invalidBatch.some(truck=>truck.operation_id===event.operation_id)));
+  const sales=[createTruck(silo,h1,1,'VENTA A'),createTruck(bag,bagHarvest,2,'VENTA B')];
+  const saleIds=sales.map(truck=>truck.operation_id);
+  assert.deepEqual((await registerTrucks('sale',sales))[0].ids,saleIds);
+  assert.deepEqual((await registerTrucks('sale',sales))[0].ids,saleIds);
+  assert.equal(await stock(bag),18);
+  await assert.rejects(registerTrucks('sale',[sales[0],sales[0]]),/identificador distinto/);
+  await assert.rejects(registerTrucks('sale',sales,null,other),/permisos/);
+  const deliveries=[createTruck(silo,h1,1,'ENTREGA A'),createTruck(bag,bagHarvest,3,'ENTREGA B')];
+  await registerTrucks('delivery',deliveries,plant);
+  state=await report();
+  assert.equal(await stock(plant),0,'Delivery remains pending until each truck is received');
+  for(const truck of deliveries){
+   const events=state.events.filter(event=>event.operation_id===truck.operation_id);
+   assert.equal(events.length,1);
+   assert.equal(events[0].kind,'delivery');
+   assert.equal(events[0].delivery_plant_id,plant);
+   assert.equal(events[0].reference,truck.reference);
+  }
+  await cancel(deliveries[1].operation_id);
+  assert.equal(await stock(bag),18);
+  assert.equal((await report()).events.find(event=>event.operation_id===deliveries[0].operation_id).voided_at,null);
   assert.deepEqual(await q('select id from cometa_movements'),[]);
  });
 
