@@ -187,6 +187,9 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   const truckMigration=await read('097_cometa_acopio_trucks.sql');
   await db.exec(truckMigration);
   await db.exec(truckMigration);
+  const salePlateMigration=await read('098_cometa_require_acopio_sale_plate.sql');
+  await db.exec(salePlateMigration);
+  await db.exec(salePlateMigration);
   const createTruck=(source_id,harvest_id,tonnes,reference)=>({operation_id:randomUUID(),reference,sources:[{source_id,harvest_id,tonnes}]});
   const registerTrucks=(kind,trucks,destination=null,organization=org)=>q(
    'select register_cometa_grain_trucks($1,$2,$3,$4,$5,$6) as ids',
@@ -196,13 +199,20 @@ test('plant deliveries credit net received kilos by truck and plant; sales and c
   await assert.rejects(registerTrucks('sale',invalidBatch),/supera el saldo/);
   assert.ok(!(await report()).events.some(event=>invalidBatch.some(truck=>truck.operation_id===event.operation_id)));
   const sales=[createTruck(silo,h1,1,'VENTA A'),createTruck(bag,bagHarvest,2,'VENTA B')];
+  for(const [store,lot] of [[silo,h1],[bag,bagHarvest]]){
+   const missing=randomUUID();
+   await assert.rejects(sellTruck(missing,store,lot,1,' \t \n'),/patente/);
+   assert.ok(!(await report()).events.some(event=>event.operation_id===missing));
+  }
+  await assert.rejects(registerTrucks('sale',[sales[0],{...sales[1],reference:''}]),/patente/);
+  assert.ok(!(await report()).events.some(event=>event.operation_id===sales[0].operation_id));
   const saleIds=sales.map(truck=>truck.operation_id);
   assert.deepEqual((await registerTrucks('sale',sales))[0].ids,saleIds);
   assert.deepEqual((await registerTrucks('sale',sales))[0].ids,saleIds);
   assert.equal(await stock(bag),18);
   await assert.rejects(registerTrucks('sale',[sales[0],sales[0]]),/identificador distinto/);
   await assert.rejects(registerTrucks('sale',sales,null,other),/permisos/);
-  const deliveries=[createTruck(silo,h1,1,'ENTREGA A'),createTruck(bag,bagHarvest,3,'ENTREGA B')];
+  const deliveries=[createTruck(silo,h1,1,''),createTruck(bag,bagHarvest,3,'ENTREGA B')];
   await registerTrucks('delivery',deliveries,plant);
   state=await report();
   assert.equal(await stock(plant),0,'Delivery remains pending until each truck is received');
