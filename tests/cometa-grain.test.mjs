@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
-import {harvestLotTotals,plantSaleLots,plantSaleSources} from '../lib/cometa-grain.ts';
+import {grainStockByStore,grainStockSources,harvestLotTotals} from '../lib/cometa-grain.ts';
 const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 function fn(source,name){const start=source.indexOf('create or replace function '+name+'(');return source.slice(start,source.indexOf('$$;',source.indexOf('as $$',start))+3)}
 
@@ -25,24 +25,30 @@ test('lot totals add valid loads across dates and keep campaigns, crops and lot 
  assert.equal(harvestLotTotals([backdated,{...first,created_at:'2026-12-10T09:00:00Z'}])[0].first.id,'first');
 });
 
-test('plant sales offer one balance per lot and use the oldest underlying harvests first',()=>{
- const first={id:'first',field_id:'binner',field_name:'FREYRE BINNER',crop:'Trigo',campaign:'2026/27',season:'fina',harvest_date:'2026-11-17'};
- const later={...first,id:'later',harvest_date:'2026-12-21'};
- const previous={...first,id:'previous',campaign:'2025/26'};
- const lots=plantSaleLots({harvests:[later,first,previous],balances:[
-  {harvest_id:'later',store_id:'plant',tonnes:15.52},
-  {harvest_id:'first',store_id:'plant',tonnes:20},
-  {harvest_id:'previous',store_id:'plant',tonnes:5},
-  {harvest_id:'first',store_id:'other-plant',tonnes:50},
- ]},'plant');
- assert.equal(lots.length,2);
- const lot=lots.find(row=>row.label==='FREYRE BINNER · Trigo · 2026/27 · Fina');
- assert.equal(lot.kilograms,35520);
- assert.deepEqual(plantSaleSources('plant',lot.parts,30000),[
-  {source_id:'plant',harvest_id:'first',tonnes:20},
-  {source_id:'plant',harvest_id:'later',tonnes:10},
- ]);
- assert.equal(plantSaleSources('plant',lot.parts,35521),null);
+test('stock groups a crop across lots and campaigns while every allocation keeps its original harvest',()=>{
+ const first={id:'first',field_id:'binner',field_name:'FREYRE BINNER',crop:'Maíz',campaign:'2025/26',season:'gruesa',harvest_date:'2026-04-01'};
+ const later={...first,id:'later',field_id:'casa',crop:' maiz ',campaign:'2026/27',harvest_date:'2026-12-21'};
+ const soy={...first,id:'soy',crop:'Soja'};
+ const voided={...first,id:'voided',voided:true};
+ const stores=['silo','bag','plant'];
+ const stock=grainStockByStore({harvests:[later,soy,voided,first],balances:stores.flatMap(store_id=>[
+  {harvest_id:'later',store_id,tonnes:15.52},
+  {harvest_id:'first',store_id,tonnes:store_id==='bag'?10:20},
+  {harvest_id:'soy',store_id,tonnes:5},
+  {harvest_id:'voided',store_id,tonnes:100},
+ ])});
+ for(const storeId of stores){
+  const crops=stock.get(storeId),corn=crops.get('maiz'),oldTonnes=storeId==='bag'?10:20;
+  assert.equal(crops.size,2);
+  assert.equal(crops.get('soja').kilograms,5000);
+  assert.equal(corn.name,'Maíz');
+  assert.equal(corn.kilograms,oldTonnes*1000+15520);
+  assert.deepEqual(grainStockSources(storeId,corn,(oldTonnes+10)*1000),[
+   {source_id:storeId,harvest_id:'first',tonnes:oldTonnes},
+   {source_id:storeId,harvest_id:'later',tonnes:10},
+  ]);
+  assert.equal(grainStockSources(storeId,corn,corn.kilograms+1),null);
+ }
 });
 
 test('grain ledger balances split harvests, transfers and sales, preserving origins, permissions and corrections',async()=>{

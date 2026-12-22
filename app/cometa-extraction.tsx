@@ -2,22 +2,22 @@
 import * as React from "react";
 import {supabase} from "@/lib/supabase/client";
 import {argentinaDay} from "@/lib/argentina-day";
-import {availableGrainStores,harvestLabel,parseTonnes,plantSaleLots,plantSaleSources,storeLabel,storeOptionLabel,tonnes} from "@/lib/cometa-grain";
-import type {GrainData,GrainStore} from "@/lib/cometa-grain";
+import {availableGrainStores,grainStockByStore,grainStockSources,parseTonnes,storeLabel,storeOptionLabel,tonnes} from "@/lib/cometa-grain";
+import type {GrainData,GrainSource,GrainStore} from "@/lib/cometa-grain";
 import {contactsForMovement,type CometaContact} from "@/lib/cometa-contacts";
 import {CometaContactInput} from "@/app/cometa-contact-input";
 type ExtractionKind='sale'|'transfer'|'delivery';
-type Source={key:string;source_id:string;partId:string;amount:string};
-type GrainSource={source_id:string;harvest_id:string;tonnes:number};
-const newSource=():Source=>({key:crypto.randomUUID(),source_id:'',partId:'',amount:''});
+type Source={key:string;source_id:string;cropKey:string;amount:string};
 
 export function CometaExtraction({organization,data,onClose,onSaved,contacts=[],contactError="",sourcePlant}:{sourcePlant?:GrainStore;organization:string;data:GrainData;onClose:()=>void;onSaved:()=>void;contacts?:CometaContact[];contactError?:string}){
- const balances=data.balances.filter(row=>Number(row.tonnes)>0);
- const plantLots=sourcePlant?plantSaleLots(data,sourcePlant.id):[];
- const plantLotsById=new Map(plantLots.map(lot=>[lot.id,lot]));
- function newOrigin(){
-  if(!sourcePlant)return newSource();
-  return {...newSource(),source_id:sourcePlant.id,partId:plantLots.length===1?plantLots[0].id:''};
+ const stock=React.useMemo(()=>grainStockByStore(data),[data]);
+ function soleCrop(storeId:string){
+  const crops=stock.get(storeId);
+  return crops?.size===1?crops.keys().next().value??'':'';
+ }
+ function newOrigin():Source{
+  const source_id=sourcePlant?.id??'';
+  return {key:crypto.randomUUID(),source_id,cropKey:soleCrop(source_id),amount:''};
  }
  const [date,setDate]=React.useState(argentinaDay),[kind,setKind]=React.useState<ExtractionKind>('sale'),[destination,setDestination]=React.useState(''),[detail,setDetail]=React.useState(''),[reference,setReference]=React.useState(''),[rows,setRows]=React.useState<Source[]>(()=>[newOrigin()]),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
  const delivery=kind==='delivery',transfer=kind==='transfer';
@@ -28,52 +28,51 @@ export function CometaExtraction({organization,data,onClose,onSaved,contacts=[],
  const contactId=React.useId();
  const working=React.useRef(false),attempt=React.useRef<{signature:string;id:string;sources:GrainSource[]}|null>(null);
  React.useEffect(()=>{setError('')},[rows,date,kind,destination,detail,reference]);
- const availableStores=data.stores.filter(store=>store.kind!=='plant'&&balances.some(row=>row.store_id===store.id)),selectedStores=new Set(rows.map(row=>row.source_id));
+ const availableStores=activeStores.filter(store=>store.kind!=='plant'&&stock.has(store.id)),selectedStores=new Set(rows.map(row=>row.source_id));
  const fixedDestinations=activeStores.filter(store=>store.kind==='silo'&&!selectedStores.has(store.id));
  const total=rows.reduce((sum,row)=>sum+Math.round((parseTonnes(row.amount)||0)*1000),0)/1000;
  function change(key:string,values:Partial<Source>){setRows(current=>current.map(row=>row.key===key?{...row,...values}:row))}
- function selectStore(key:string,id:string){const origins=balances.filter(row=>row.store_id===id);change(key,{source_id:id,partId:origins.length===1?origins[0].harvest_id:'',amount:''});if(id===destination)setDestination('')}
+ function selectStore(key:string,id:string){change(key,{source_id:id,cropKey:soleCrop(id),amount:''});if(id===destination)setDestination('')}
  function useWholeStore(key:string,id:string){
-  const origins=balances.filter(row=>row.store_id===id),others=rows.filter(row=>row.key!==key&&row.source_id!==id);
-  if(others.length+origins.length>100){setError('La operación admite hasta 100 partidas. Dividí el traslado en varias operaciones.');return}
-  setRows([...others,...origins.map((row,index)=>({key:index===0?key:crypto.randomUUID(),source_id:id,partId:row.harvest_id,amount:String(Number(row.tonnes)).replace('.',',')}))]);setError('');
+  const crops=Array.from(stock.get(id)?.values()??[]);
+  const others=rows.filter(row=>row.source_id!==id);
+  if(others.length+crops.length>100){setError('Dividí el traslado en varias operaciones para incluir todos los orígenes.');return}
+  setRows([...others,...crops.map((crop,index)=>({key:index===0?key:crypto.randomUUID(),source_id:id,cropKey:crop.key,amount:String(crop.kilograms/1000).replace('.',',')}))]);
  }
  async function save(event:React.FormEvent){
   event.preventDefault();if(working.current||!supabase)return;setError('');
   const args={target_organization_id:organization,entry_date:date,entry_kind:kind,destination_store_id:kind==='sale'?null:destination,entry_detail:detail.trim(),entry_reference:reference.trim()};
-  const selections=rows.map(({source_id,partId,amount})=>({source_id,partId,tonnes:parseTonnes(amount)}));
+  const selections=rows.map(({source_id,cropKey,amount})=>({source_id,cropKey,tonnes:parseTonnes(amount)}));
   const signature=JSON.stringify({args,selections});
   let operation=attempt.current;
   if(operation?.signature!==signature){
-   const combined=new Map<string,number>();
+   const combined=new Map<string,{storeId:string;cropKey:string;kilograms:number}>();
    const sources:GrainSource[]=[];
    for(const row of selections){
-    const balance=balances.find(item=>item.store_id===row.source_id&&item.harvest_id===row.partId);
-    const available=sourcePlant?plantLotsById.get(row.partId)?.kilograms:balance&&Math.round(Number(balance.tonnes)*1000);
-    if(row.tonnes===null||available===undefined){
-     setError('Completá la partida y las toneladas de cada origen.');return;
+    const crop=stock.get(row.source_id)?.get(row.cropKey);
+    if(row.tonnes===null||!crop){
+     setError('Completá el cultivo y las toneladas de cada origen.');return;
     }
-    const key=sourcePlant?row.partId:JSON.stringify([row.source_id,row.partId]);
-    const used=(combined.get(key)||0)+Math.round(row.tonnes*1000);
-    if(used>available){setError('Las cantidades seleccionadas superan las toneladas disponibles de una partida.');return}
-    combined.set(key,used);
-    if(!sourcePlant)sources.push({source_id:row.source_id,harvest_id:row.partId,tonnes:row.tonnes});
+    const key=JSON.stringify([row.source_id,row.cropKey]);
+    const kilograms=(combined.get(key)?.kilograms??0)+Math.round(row.tonnes*1000);
+    if(kilograms>crop.kilograms){setError(`Las cantidades de ${crop.name} superan el saldo de ${tonnes(crop.kilograms/1000)} disponible en ese origen.`);return}
+    combined.set(key,{storeId:row.source_id,cropKey:row.cropKey,kilograms});
    }
    if(sourcePlant){
     if(!detail.trim()){setError('Completá el comprador.');return}
-    for(const lot of plantLots){
-     const amount=combined.get(lot.id);
-     if(amount===undefined)continue;
-     const portions=plantSaleSources(sourcePlant.id,lot.parts,amount);
-     if(!portions){setError('Las cantidades seleccionadas superan las toneladas disponibles de una partida.');return}
-     sources.push(...portions);
-    }
-    if(sources.length>100){setError('La venta admite hasta 100 partidas. Dividila en dos o más operaciones.');return}
    }else if(delivery){
     if(!plants.some(plant=>plant.id===destination)){setError('Elegí la planta de destino.');return}
+    if(new Set(selections.map(row=>row.cropKey)).size>1){setError('Elegí el mismo cultivo en todos los orígenes del camión.');return}
    }else if(!detail.trim()||transfer&&!fixedDestinations.some(store=>store.id===destination)){
     setError('Completá el detalle y revisá el destino del traslado.');return;
    }
+   for(const {storeId,cropKey,kilograms} of combined.values()){
+    const crop=stock.get(storeId)?.get(cropKey);
+    const portions=crop&&grainStockSources(storeId,crop,kilograms);
+    if(!portions){setError('Revisá las toneladas disponibles de cada cultivo.');return}
+    sources.push(...portions);
+   }
+   if(sources.length>100){setError('La operación supera el límite de 100 partidas de origen. Dividí la cantidad en dos o más operaciones.');return}
    operation={signature,id:crypto.randomUUID(),sources};
    attempt.current=operation;
   }
@@ -93,9 +92,28 @@ export function CometaExtraction({organization,data,onClose,onSaved,contacts=[],
  </select>{!plants.length&&<small>Agregá una planta desde Acopio para registrar la entrega.</small>}</label>}
  {transfer&&<label className="form-wide">Silo fijo de destino<select aria-label="Silo fijo de destino" required value={destination} onChange={event=>setDestination(event.target.value)}><option value="">Elegir silo fijo</option>{fixedDestinations.map(store=><option key={store.id} value={store.id}>{storeOptionLabel(store,data)}</option>)}</select></label>}</div>
  {kind==='sale'&&contactError&&<p className="warning-box">No se pudieron cargar los contactos. Podés escribir el destino manualmente.</p>}
- <div className="section-title"><h4>Orígenes de la mercadería</h4><button className="secondary-button" type="button" disabled={rows.length>=100} onClick={()=>setRows(current=>[...current,newOrigin()])}>Agregar origen</button></div><div className="cometa-split-list">{rows.map((row,index)=>{const origins=sourcePlant
-  ?plantLots.map(lot=>({id:lot.id,label:lot.label+' · '+tonnes(lot.kilograms/1000)+' disponibles',tonnes:lot.kilograms/1000}))
-  :balances.filter(item=>item.store_id===row.source_id).map(item=>({id:item.harvest_id,label:harvestLabel(data.harvests.find(harvest=>harvest.id===item.harvest_id)),tonnes:item.tonnes}));
-  const balance=origins.find(item=>item.id===row.partId);
-  return <section className="cometa-split" key={row.key} aria-label={'Origen '+(index+1)}><strong>Origen {index+1}</strong><div className="form-grid">{!sourcePlant&&<label>Almacenamiento de origen<select aria-label={'Almacenamiento de origen '+(index+1)} required value={row.source_id} onChange={event=>selectStore(row.key,event.target.value)}><option value="">Elegir silo o silo bolsa</option>{([{kind:'silo',name:'Silos fijos'},{kind:'bag',name:'Silos bolsa'}] as const).map(group=><optgroup key={group.kind} label={group.name}>{availableStores.filter(store=>store.kind===group.kind).map(store=><option key={store.id} value={store.id}>{storeOptionLabel(store,data)}</option>)}</optgroup>)}</select></label>}<label>Cultivo / partida<select aria-label={'Cultivo / partida '+(index+1)} required value={row.partId} onChange={event=>change(row.key,{partId:event.target.value})}><option value="">Elegir cultivo, lote y campaña</option>{origins.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label>{delivery?'Toneladas cargadas':transfer?'Toneladas a trasladar':'Toneladas a vender'}<input autoComplete="off" inputMode="decimal" required value={row.amount} onChange={event=>change(row.key,{amount:event.target.value})} placeholder="Ej.: 10,500"/></label><p>Disponible: <strong>{balance?tonnes(balance.tonnes):'Elegí una partida'}</strong></p></div>{kind==='transfer'&&row.source_id&&<button type="button" className="small-button" onClick={()=>useWholeStore(row.key,row.source_id)}>Usar todo el stock del silo</button>}{rows.length>1&&<button className="small-button" type="button" onClick={()=>setRows(current=>current.filter(item=>item.key!==row.key))}>Quitar origen</button>}</section>})}</div><strong className="cometa-extraction-total">{delivery?'Total cargado: ':transfer?'Total del traslado: ':'Total de la venta: '}{tonnes(total)}</strong><small>{delivery?'Cada camión admite un solo cultivo. En Historial de grano podés registrar la descarga y la merma para acreditar el saldo en la planta.':'Registra únicamente stock. Los ingresos de dinero se cargan manualmente en Caja.'}</small></fieldset>{error&&<p className="warning-box" role="alert">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" disabled={busy} onClick={onClose}>Cancelar</button><button className="primary-button" type="submit" disabled={busy}>{busy?'Guardando...':submitLabel}</button></div></form></section></div>;
+ <div className="section-title"><h4>{sourcePlant?'Mercadería a vender':'Orígenes de la mercadería'}</h4><button className="secondary-button" type="button" disabled={rows.length>=100} onClick={()=>setRows(current=>[...current,newOrigin()])}>{sourcePlant?'Agregar cultivo':'Agregar origen'}</button></div>
+ <div className="cometa-split-list">{rows.map((row,index)=>{
+  const crops=stock.get(row.source_id);
+  const options=Array.from(crops?.values()??[]).sort((first,second)=>first.name.localeCompare(second.name,'es'));
+  const selected=crops?.get(row.cropKey);
+  return <section className="cometa-split" key={row.key} aria-label={(sourcePlant?'Cultivo ':'Origen ')+(index+1)}>
+   {!sourcePlant&&<strong>Origen {index+1}</strong>}
+   <div className="form-grid">
+    {!sourcePlant&&<label>Almacenamiento de origen<select aria-label={'Almacenamiento de origen '+(index+1)} required value={row.source_id} onChange={event=>selectStore(row.key,event.target.value)}>
+     <option value="">Elegir silo o silo bolsa</option>
+     {([{kind:'silo',name:'Silos fijos'},{kind:'bag',name:'Silos bolsa'}] as const).map(group=><optgroup key={group.kind} label={group.name}>
+      {availableStores.filter(store=>store.kind===group.kind).map(store=><option key={store.id} value={store.id}>{storeOptionLabel(store,data)}</option>)}
+     </optgroup>)}
+    </select></label>}
+    <label>Cultivo<select aria-label={'Cultivo '+(index+1)} required value={row.cropKey} onChange={event=>change(row.key,{cropKey:event.target.value})}>
+     <option value="">Elegir cultivo</option>
+     {options.map(crop=><option key={crop.key} value={crop.key}>{crop.name} · {tonnes(crop.kilograms/1000)} disponibles</option>)}
+    </select></label>
+    <label>{delivery?'Toneladas cargadas':transfer?'Toneladas a trasladar':'Toneladas a vender'}<input autoComplete="off" inputMode="decimal" required value={row.amount} onChange={event=>change(row.key,{amount:event.target.value})} placeholder="Ej.: 10,500"/></label>
+    {selected&&<p>Disponible: <strong>{tonnes(selected.kilograms/1000)}</strong></p>}
+   </div>
+   {transfer&&crops?.size&&<button type="button" className="small-button" onClick={()=>useWholeStore(row.key,row.source_id)}>Usar todo el stock del silo</button>}
+   {rows.length>1&&<button className="small-button" type="button" onClick={()=>setRows(current=>current.filter(item=>item.key!==row.key))}>{sourcePlant?'Quitar cultivo':'Quitar origen'}</button>}
+  </section>})}</div><strong className="cometa-extraction-total">{delivery?'Total cargado: ':transfer?'Total del traslado: ':'Total de la venta: '}{tonnes(total)}</strong><small>{delivery?'Cada camión admite un solo cultivo. En Historial de grano podés registrar la descarga y la merma para acreditar el saldo en la planta.':'Registra únicamente stock. Los ingresos de dinero se cargan manualmente en Caja.'}</small></fieldset>{error&&<p className="warning-box" role="alert">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" disabled={busy} onClick={onClose}>Cancelar</button><button className="primary-button" type="submit" disabled={busy}>{busy?'Guardando...':submitLabel}</button></div></form></section></div>;
 }
