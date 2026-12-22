@@ -2945,6 +2945,27 @@ button:disabled {
 .cometa-suppliers-table th { color: var(--brand-blue); }
 .cometa-suppliers-table { min-width: 600px; }
 .cometa-link-contact,.cometa-harvest-history-modal { border: 0; margin: auto; color: inherit; }
+.cometa-harvest-history-modal {
+  width: min(1240px, calc(100% - 32px));
+  max-width: none;
+}
+
+.cometa-harvest-history-modal .cometa-grain-table {
+  min-width: 760px;
+}
+
+.cometa-harvest-history-modal td {
+  overflow-wrap: anywhere;
+}
+
+.cometa-harvest-history-modal .cometa-grain-weight {
+  white-space: normal;
+}
+
+.cometa-harvest-history-modal .cometa-grain-weight strong {
+  white-space: nowrap;
+}
+
 .cometa-link-contact::backdrop,.cometa-harvest-history-modal::backdrop { background: rgba(10, 12, 11, 0.42); }
 .cometa-contact-filters { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
 .cometa-contact-filters .field { flex: 1 1 220px; min-width: 0; }
